@@ -33,8 +33,7 @@ Il valore di mercato usa come **riferimento primario** i prezzi dei negozi onlin
 | Negozio | Come viene usato |
 |---|---|
 | **Vinalium** | In automatico: dopo ogni pressione del pulsante l'app cerca in background i vini che chiudono entro 48 ore (al massimo 12 ricerche, una ogni 3 secondi, archivio di 7 giorni). La ricerca pubblica del sito fornisce prezzo, annata e formato. |
-| **El Corte Inglés**, **Decantalo** | Solo a mano: il loro `robots.txt` vieta la ricerca ai programmi automatici. Sotto ogni lotto c'è il collegamento per cercare quel vino e annata sul sito; trovato il prezzo, lo salvi con "Correggi il valore". |
-| **Vinatis** | Solo a mano: il sito rifiuta le richieste automatiche. Collegamento di ricerca come sopra. |
+| **El Corte Inglés**, **Decantalo**, **Vinatis** (e qualsiasi altro negozio) | Con il pulsante, due clic: il loro `robots.txt` vieta la ricerca ai programmi (Vinatis rifiuta le richieste automatiche), quindi la lettura parte da te. Sotto ogni lotto clicca il negozio: si apre la ricerca di quel vino e annata. Apri il prodotto giusto e premi **🍷 Cantina Radar** nei preferiti: il pulsante legge nome, prezzo e formato dalla pagina, ti chiede conferma (con il vino in asta già selezionato) e salva il prezzo per quel vino e annata. |
 
 Se un sito rifiuta le richieste automatiche, l'app sospende le ricerche su quel sito per 12 ore. Il valore che inserisci tu ha sempre la precedenza.
 

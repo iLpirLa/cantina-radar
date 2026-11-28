@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cantina Radar · prezzo dal negozio</title>
+<style>
+  body{margin:0;min-height:100vh;background:#16110f;color:#f3ebe4;font:15px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:640px;margin:0 auto;padding:36px 20px}
+  h1{font:600 26px Georgia,serif;margin:0 0 14px} h1 span{color:#d6b26e;font-style:italic;font-weight:400}
+  .card{background:#1f1815;border:1px solid #3a2d27;border-radius:14px;padding:16px 18px;margin-bottom:14px}
+  .l{color:#a8978b;font-size:12px;text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px}
+  .big{font:600 20px Georgia,serif}
+  .mute{color:#a8978b;font-size:14px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:10px}
+  input,select{background:#16110f;color:#f3ebe4;border:1px solid #3a2d27;border-radius:8px;padding:8px 10px;font:inherit}
+  input[type=number]{width:110px}
+  input[type=search]{width:100%}
+  .btn{padding:10px 18px;border-radius:999px;background:#8e1b3a;border:1px solid #b8325a;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+  .opt{display:block;padding:8px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+  .opt:hover{background:#271e1a} .opt.on{border-color:#d6b26e;background:#271e1a}
+  .warn{color:#f0b37e} .ok{color:#62c48f} .err{color:#d06a62}
+  a{color:#d6b26e}
+</style></head>
+<body><main>
+  <h1>Cantina <span>Radar</span> · prezzo dal negozio</h1>
+  <div id="app"><p class="mute">Lettura del prodotto…</p></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const eur = v => (v = Number(v), "€ " + (Number.isInteger(v) ? v.toLocaleString("it-IT") : v.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })));
+const norm = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const STOP = new Set("vino tinto blanco rosso bianco rouge blanc chateau domaine tenuta bodegas de del la le di da et e y the botella bottiglia cl ml l 75 750".split(" "));
+const toks = s => new Set(norm(s).split(" ").filter(t => t.length > 1 && !STOP.has(t) && !/^(19|20)\d\d$/.test(t)));
+function sim(a, b) { const A = toks(a), B = toks(b); if (!A.size || !B.size) return 0; let n = 0; A.forEach(t => B.has(t) && n++); return n / Math.min(A.size, B.size); }
+function detectVolume(s) {
+  s = String(s || "");
+  if (/\bjeroboam\b|\b3\s*l\b|\b300\s*cl\b/i.test(s)) return 3;
+  if (/\bmagnum\b|\b1[.,]5\s*l\b|\b150\s*cl\b/i.test(s)) return 1.5;
+  if (/\b(37[.,]5|375)\s*(cl|ml)\b|\bmedia botella\b|\bhalf\b/i.test(s)) return 0.375;
+  if (/\b50\s*cl\b|\b500\s*ml\b/i.test(s)) return 0.5;
+  return 0.75;
+}
+const detectVintage = s => { const m = String(s || "").match(/\b(19[4-9]\d|20[0-4]\d)\b/); return m ? +m[1] : null; };
+
+(async () => {
+  let p;
+  try { p = JSON.parse(decodeURIComponent(location.hash.slice(1))); }
+  catch (e) { $("#app").innerHTML = `<p class="err">Nessun prodotto ricevuto. Apri la pagina di un vino su un negozio online e premi il pulsante 🍷 Cantina Radar.</p>`; return; }
+  history.replaceState(null, "", location.pathname);
+  const ctx = await (await fetch("/api/shop-context")).json();
+  const all = (p.name || "") + " " + (p.text || "");
+  const vol = detectVolume(all), vin = detectVintage(p.name) || detectVintage(p.text);
+  let chosen = ctx.target && !ctx.target.mixed ? ctx.target.id : null;
+  const ranked = ctx.lots.filter(l => !l.mixed).map(l => ({ ...l, s: sim(p.name, l.title) + (vin && l.vintage === vin ? 0.3 : 0) }))
+    .sort((a, b) => b.s - a.s);
+  if (!chosen && ranked.length && ranked[0].s >= 0.6) chosen = ranked[0].id;
+  const noPrice = p.price == null || isNaN(p.price);
+  $("#app").innerHTML = `
+    <div class="card">
+      <div class="l">Prodotto sul negozio</div>
+      <div class="big">${esc(p.name || "(senza nome)")}</div>
+      <div class="mute">${esc(p.host)} · <a href="${esc(p.url)}" target="_blank" rel="noopener">apri</a></div>
+      <div class="row">
+        <label>Prezzo € <input type="number" id="price" step="0.01" min="0" value="${noPrice ? "" : p.price}"></label>
+        <label>Formato <select id="vol">
+          ${[[0.375,"0,375 L (mezza)"],[0.5,"0,5 L"],[0.75,"0,75 L"],[1.5,"1,5 L (magnum)"],[3,"3 L"],[6,"6 L"]].map(([v,t]) => `<option value="${v}" ${v === vol ? "selected" : ""}>${t}</option>`).join("")}
+        </select></label>
+      </div>
+      ${noPrice ? `<p class="warn">Non ho trovato il prezzo nella pagina: scrivilo tu.</p>` : ""}
+      ${p.currency && p.currency !== "EUR" ? `<p class="warn">Attenzione: il prezzo è in ${esc(p.currency)}, non in euro.</p>` : ""}
+      <p class="mute" id="perBottle"></p>
+    </div>
+    <div class="card">
+      <div class="l">A quale vino in asta lo associo?</div>
+      <input type="search" id="q" placeholder="Cerca tra le aste aperte…">
+      <div id="opts" style="margin-top:8px"></div>
+      <p class="warn" id="vinWarn"></p>
+    </div>
+    <button class="btn" id="save">Salva il prezzo</button> <span id="res"></span>`;
+  const upd = () => {
+    const pr = +$("#price").value, v = +$("#vol").value;
+    $("#perBottle").textContent = pr ? `= ${eur(pr / (v / 0.75))} a bottiglia da 0,75 L` : "";
+    const lot = ctx.lots.find(l => l.id === chosen);
+    $("#vinWarn").textContent = lot && vin && lot.vintage && lot.vintage !== vin
+      ? `Attenzione: il negozio indica l'annata ${vin}, il lotto è del ${lot.vintage}. Il prezzo verrà associato al ${lot.vintage}.` : "";
+  };
+  const showOpts = () => {
+    const q = norm($("#q").value);
+    let list = q ? ctx.lots.filter(l => !l.mixed && norm(l.title).includes(q)) : ranked;
+    if (chosen && !list.some(l => l.id === chosen)) list = [ctx.lots.find(l => l.id === chosen), ...list];
+    $("#opts").innerHTML = list.slice(0, 8).map(l => `<label class="opt ${l.id === chosen ? "on" : ""}">
+      <input type="radio" name="lot" value="${l.id}" ${l.id === chosen ? "checked" : ""}> ${esc(l.title)}</label>`).join("")
+      || `<p class="mute">Nessuna asta aperta corrispondente.</p>`;
+    document.querySelectorAll("input[name=lot]").forEach(r => r.onchange = () => { chosen = +r.value; showOpts(); upd(); });
+  };
+  $("#q").oninput = showOpts; $("#price").oninput = upd; $("#vol").onchange = upd;
+  showOpts(); upd();
+  $("#save").onclick = async () => {
+    const r = await fetch("/api/shop-price", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lot_id: chosen, host: p.host, name: p.name, url: p.url, price: $("#price").value, volume_l: $("#vol").value }) });
+    const j = await r.json();
+    if (!r.ok) { $("#res").innerHTML = `<span class="err">${esc(j.error)}</span>`; return; }
+    $("#res").innerHTML = `<span class="ok">✓ Salvato: ${esc(j.negozio)} ${eur(j.per_bottiglia)} a bottiglia${j.sconto != null ? ` · sconto attuale ${Math.round(j.sconto * 100)}%` : ""}</span>`;
+    setTimeout(() => location.href = "/?tab=all", 2000);
+  };
+})();
+</script>
+</body></html>

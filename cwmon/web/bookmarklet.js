@@ -1,4 +1,6 @@
-// Pulsante "Cantina Radar": gira nella pagina Catawiki che stai guardando.
+// Pulsante "Cantina Radar": gira nella pagina che stai guardando.
+// Su un negozio di vino: legge prezzo e nome del prodotto e li manda all'app (pagina di conferma).
+// Su Catawiki:
 // 1) legge i lotti della pagina (e, sulle pagine di elenco, alcune pagine successive)
 // 2) chiede a Catawiki le offerte aggiornate, dal tuo browser, come fa il sito stesso
 // 3) apre l'app sul tuo computer passando i dati nell'indirizzo (#...): funziona anche se
@@ -7,7 +9,41 @@
 (function () {
   var ORIGIN = "__ORIGIN__", PAGES = __PAGES__, KEY = "cantinaRadarSeen", DKEY = "cantinaRadarDetails", MAXD = __DETAILS__,
       TKEY = "cantinaRadarShipTpl";
-  if (!/catawiki\./.test(location.hostname)) { alert("Usa il pulsante Cantina Radar da una pagina di catawiki.com"); return; }
+  // ---------- Modalità negozio: su una pagina prodotto di un negozio di vino legge il prezzo che stai guardando
+  if (!/catawiki\./.test(location.hostname)) {
+    var prod = { url: location.href.split("#")[0], host: location.hostname.replace(/^www\./, ""), name: "", price: null, currency: "", text: "" };
+    function walk(o) {
+      if (!o || typeof o !== "object") return;
+      if (Array.isArray(o)) { o.forEach(walk); return; }
+      var t = [].concat(o["@type"] || []).join(" ");
+      if (/Product/i.test(t) && !prod.name) {
+        prod.name = String(o.name || "");
+        var offers = [].concat(o.offers || []);
+        offers.forEach(function (of) {
+          [].concat(of.offers || of).forEach(function (x) {
+            var pr = parseFloat(String(x.price || x.lowPrice || "").replace(",", "."));
+            if (pr > 0 && (prod.price == null || pr < prod.price)) { prod.price = pr; prod.currency = x.priceCurrency || prod.currency; }
+          });
+        });
+        prod.text = [o.description || "", (o.additionalProperty || []).map ? (o.additionalProperty || []).map(function (a) { return a.name + ": " + a.value; }).join(" · ") : ""].join(" ").slice(0, 600);
+      }
+      if (o["@graph"]) walk(o["@graph"]);
+    }
+    document.querySelectorAll('script[type="application/ld+json"]').forEach(function (sc) { try { walk(JSON.parse(sc.textContent)); } catch (e) {} });
+    function meta(sel) { var m = document.querySelector(sel); return m ? (m.getAttribute("content") || m.textContent || "").trim() : ""; }
+    if (!prod.name) prod.name = meta('meta[property="og:title"]') || (document.querySelector("h1") || {}).textContent || document.title;
+    if (prod.price == null) {
+      var mp = meta('meta[property="product:price:amount"]') || meta('meta[itemprop="price"]') || meta('[itemprop="price"]');
+      if (mp) prod.price = parseFloat(mp.replace(/[^\d,.]/g, "").replace(/\.(?=\d{3}\b)/g, "").replace(",", "."));
+      prod.currency = meta('meta[property="product:price:currency"]') || meta('meta[itemprop="priceCurrency"]') || "";
+    }
+    prod.name = String(prod.name).replace(/\s+/g, " ").trim().slice(0, 200);
+    var h1 = document.querySelector("h1");
+    prod.text = ((h1 ? h1.textContent : "") + " " + prod.text).replace(/\s+/g, " ").trim().slice(0, 800);
+    var u = ORIGIN + "/shop.html#" + encodeURIComponent(JSON.stringify(prod));
+    if (!window.open(u, "_blank")) location.href = u;
+    return;
+  }
   var old = document.getElementById("cantina-radar-panel");
   if (old) old.remove();
   var box = document.createElement("div");

@@ -192,7 +192,7 @@ class Valuator:
         if not offers:
             return None
         vals = sorted(o["per_bottle"] for o in offers)
-        names = ", ".join(sorted({o["shop"].capitalize() for o in offers}))
+        names = ", ".join(sorted({o["shop"] if o["shop"][:1].isupper() else o["shop"].capitalize() for o in offers}))
         # prezzo nei negozi: riferimento primario scelto dall'utente
         return {"value": statistics.median(vals), "conf": 0.85, "src": f"negozi ({names})", "n": len(vals)}
 

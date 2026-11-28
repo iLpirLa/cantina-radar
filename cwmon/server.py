@@ -285,6 +285,68 @@ def remove_reference(cfg: dict, db: DB, data: dict) -> dict:
     return {"rimossi": n}
 
 
+SHOP_NAMES = {"elcorteingles.es": "El Corte Inglés", "decantalo.com": "Decantalo", "vinatis.es": "Vinatis",
+              "vinatis.com": "Vinatis", "vinalium.com": "Vinalium", "tannico.it": "Tannico", "vino.com": "Vino.com",
+              "bodeboda.com": "Bodeboda", "vinoseleccion.com": "Vinoselección", "uvinum.es": "Uvinum",
+              "lavinia.es": "Lavinia", "vinissimus.com": "Vinissimus"}
+
+
+def shop_label(host: str) -> str:
+    host = (host or "").lower().removeprefix("www.")
+    for dom, name in SHOP_NAMES.items():
+        if host == dom or host.endswith("." + dom):
+            return name
+    return host.split(".")[0].capitalize() if host else "Negozio"
+
+
+def set_shop_target(cfg: dict, db: DB, data: dict) -> dict:
+    """Ricorda per quale lotto hai aperto la ricerca su un negozio (vale 2 ore)."""
+    db.set("shop_target", {"lot_id": int(data.get("lot_id") or 0), "at": int(time.time())})
+    return {"ok": True}
+
+
+def shop_context(db: DB) -> dict:
+    t = db.get("shop_target") or {}
+    target = None
+    if t.get("lot_id") and time.time() - t.get("at", 0) < 7200:
+        r = db.conn.execute("SELECT id, title, vintage, mixed FROM lots WHERE id=?", (t["lot_id"],)).fetchone()
+        target = dict(r) if r else None
+    lots = [dict(r) for r in db.conn.execute(
+        "SELECT id, title, vintage, mixed FROM lots WHERE final=0 AND COALESCE(producer,'')!='' "
+        "ORDER BY end_time LIMIT 1500").fetchall()]
+    return {"target": target, "lots": lots}
+
+
+def save_shop_price(cfg: dict, db: DB, data: dict) -> dict:
+    """Salva il prezzo letto sulla pagina di un negozio come prezzo di quel negozio per il vino del lotto."""
+    from .monitor import score_all
+    from .dashboard import build
+    lot = db.conn.execute("SELECT * FROM lots WHERE id=?", (int(data.get("lot_id") or 0),)).fetchone()
+    if not lot:
+        raise ValueError("scegli il vino a cui associare il prezzo")
+    if lot["mixed"]:
+        raise ValueError("è un lotto misto: un prezzo di negozio non si può associare a più vini diversi")
+    try:
+        price = float(str(data.get("price")).replace(",", "."))
+        volume = float(str(data.get("volume_l") or 0.75).replace(",", "."))
+    except ValueError:
+        raise ValueError("prezzo o formato non validi") from None
+    if not (0.5 <= price <= 100_000) or not (0.1 <= volume <= 30):
+        raise ValueError("prezzo o formato non validi")
+    shop = shop_label(str(data.get("host") or ""))
+    db.conn.execute(
+        "INSERT OR REPLACE INTO shop_prices(shop, wine_key, vintage, wine_name, query, name, price, volume_l, url, "
+        "in_stock, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        (shop, lot["wine_key"], lot["vintage"], lot["wine_name"] or "", "manuale", str(data.get("name") or "")[:200],
+         price, volume, str(data.get("url") or "")[:500], 1, int(time.time())))
+    db.commit()
+    score_all(cfg, db)
+    build(cfg, db)
+    row = db.conn.execute("SELECT market_per_bottle, discount FROM lots WHERE id=?", (lot["id"],)).fetchone()
+    return {"negozio": shop, "per_bottiglia": round(price / (volume / 0.75), 2), "vino": lot["title"],
+            "valore": row["market_per_bottle"], "sconto": row["discount"]}
+
+
 def import_history_csv(cfg: dict, db: DB, text: str) -> dict:
     """Importa vendite passate da CSV: titolo (stile Catawiki), prezzo_finale, [data gg/mm/aaaa]."""
     import csv
@@ -356,6 +418,7 @@ def write_static(cfg: dict, port: int) -> Path:
     inst = inst.replace("__BOOKMARKLET_JS__", json.dumps(js).replace("</", "<\\/")).replace("__PAGES__", str(pages))
     (site / "installa.html").write_text(inst, encoding="utf-8")
     (site / "ingest.html").write_text((WEB / "ingest.html").read_text(encoding="utf-8"), encoding="utf-8")
+    (site / "shop.html").write_text((WEB / "shop.html").read_text(encoding="utf-8"), encoding="utf-8")
     return site
 
 
@@ -385,6 +448,12 @@ def make_handler(cfg: dict, site: Path):
             if self.path.startswith("/api/status"):
                 from .vivino import is_running
                 return self._json(200, {"vivino_in_corso": is_running()})
+            if self.path.startswith("/api/shop-context"):
+                db = DB(cfg["db_path"])
+                try:
+                    return self._json(200, shop_context(db))
+                finally:
+                    db.conn.close()
             if self.path.startswith("/api/pending"):
                 db = DB(cfg["db_path"])
                 try:
@@ -396,6 +465,7 @@ def make_handler(cfg: dict, site: Path):
         def do_POST(self):
             routes = {"/api/ingest": ingest, "/api/settings": update_settings, "/api/reference": add_reference,
                       "/api/reference/remove": remove_reference,
+                      "/api/shop-target": set_shop_target, "/api/shop-price": save_shop_price,
                       "/api/storico-csv": lambda c, d, p: import_history_csv(c, d, str(p.get("csv") or ""))}
             fn = routes.get(self.path)
             if fn is None:

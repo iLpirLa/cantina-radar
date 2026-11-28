@@ -272,7 +272,7 @@ function shopLinks(l) {
     ["Decantalo", g("decantalo.com")],
     ["Vinatis", g("vinatis.es")],
     ["Vinalium", `https://www.vinalium.com/?s=${encodeURIComponent(q)}&post_type=product`],
-  ].map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join(" · ");
+  ].map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener" data-target="${l.id}">${n} ↗</a>`).join(" · ");
 }
 function searchLinks(l) {
   const name = String([l.pr, l.cu].filter(Boolean).join(" ") || l.t || "");
@@ -329,7 +329,7 @@ function lotCard(l) {
     l.ty ? `<span class="chip">${esc((DATA.wine_types || {})[l.ty] || l.ty)}</span>` : (l.cat && SPIRITS.has(l.cat) ? `<span class="chip">${esc(l.cat)}</span>` : ""),
     l.rt ? `<a class="chip star" href="${esc(l.ru || vivinoSearchUrl(l))}" target="_blank" rel="noopener" title="Valutazione media degli utenti Vivino: apri la scheda">★ ${Number(l.rt).toFixed(1).replace(".", ",")} Vivino${l.rc ? ` · ${Number(l.rc).toLocaleString("it-IT")} voti` : ""} ↗</a>`
       : (l.pr && !SPIRITS.has(l.cat)) ? `<a class="chip" href="${esc(vivinoSearchUrl(l, !l.mix))}" target="_blank" rel="noopener" title="Punteggio non ancora disponibile: cerca il vino su Vivino">Vivino ↗</a>` : "",
-    ...(l.sh || []).map(o => `<a class="chip" style="color:#9fd3b4;border-color:#2f5a43" href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.name)}">🛒 ${esc(o.shop.charAt(0).toUpperCase() + o.shop.slice(1))} ${eur(o.price)}/bott. ↗</a>`),
+    ...(l.sh || []).map(o => `<a class="chip" style="color:#9fd3b4;border-color:#2f5a43" href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.name)}">🛒 ${esc(/^[a-z]/.test(o.shop) ? o.shop.charAt(0).toUpperCase() + o.shop.slice(1) : o.shop)} ${eur(o.price)}/bott. ↗</a>`),
     l.cs ? `<span class="chip critic" title="Punteggio della critica inserito da te">✎ ${esc(l.cs)}</span>` : "",
     l.mix ? `<span class="chip warn">lotto misto</span>` : "",
     l.po ? `<span class="chip warn" title="Il venditore non spedisce: il lotto va ritirato di persona">solo ritiro</span>` : "",
@@ -358,7 +358,8 @@ function lotCard(l) {
       <h3><a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t)}</a></h3>
       <div class="chips">${chips}</div>
       <div class="meta"><span class="${soon ? "soon" : ""}">${left(l.end)}</span> · offerta attuale <b>${eur(l.bid)}</b></div>
-      ${!SPIRITS.has(l.cat) ? `<div class="src" style="margin-top:6px">Prezzi nei negozi: ${shopLinks(l)}</div>` : ""}
+      ${!SPIRITS.has(l.cat) && !l.mix ? `<div class="src" style="margin-top:6px">Prezzi nei negozi: ${shopLinks(l)}
+        <span title="Apri il vino sul sito del negozio e premi il pulsante 🍷 Cantina Radar: il prezzo viene salvato per questo vino">· poi premi 🍷 sul prodotto</span></div>` : ""}
       <div class="actions" style="margin-top:10px"><a class="btn small" href="${esc(l.u)}" target="_blank" rel="noopener">Apri su Catawiki ↗</a>
         <a class="btn small" href="${esc(googleUrl(l))}" target="_blank" rel="noopener" title="Cerca cantina, vino e annata su Google per confrontare i prezzi nei negozi online">Cerca su Google ↗</a></div>
     </div>
@@ -679,6 +680,11 @@ async function api(path, body) {
   } catch (e) { return { error: e.message }; }
 }
 function bindForms() {
+  // clic su un negozio: l'app ricorda il vino, così il pulsante sul sito del negozio sa a chi associare il prezzo
+  document.querySelectorAll("a[data-target]").forEach(a => a.addEventListener("click", () => {
+    if (LIVE) fetch("/api/shop-target", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lot_id: +a.dataset.target }), keepalive: true }).catch(() => {});
+  }));
   document.querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => {
     if (!confirm("Rimuovere il valore inserito da te per questo vino?")) return;
     const r = await api("/api/reference/remove", { lot_id: +b.dataset.remove });

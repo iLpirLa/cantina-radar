@@ -555,3 +555,24 @@ def test_shop_price_is_primary_source():
     assert s["shops"][0]["price"] == 420.0
     mixed = _lot(title="Domaine A ; Domaine B - Rhône - 4 Bottles (0.75L)", mixed=1)
     assert v._from_shops(mixed) is None
+
+
+def test_shop_price_saved_from_store_page(tmp_path):
+    from cwmon.server import save_shop_price, set_shop_target, shop_context, shop_label
+    assert shop_label("www.elcorteingles.es") == "El Corte Inglés" and shop_label("decantalo.com") == "Decantalo"
+    assert shop_label("shop.example.it") == "Shop"
+    cfg = load_config()
+    cfg["db_path"] = str(tmp_path / "s.db")
+    cfg["dashboard"]["cartella"] = str(tmp_path / "site")
+    db = DB(cfg["db_path"])
+    _add_lot(db, 1, "2021 Tenuta San Guido - Sassicaia - Bolgheri - 1 Magnum (1,5 L)", bid=500)
+    _add_lot(db, 2, "Brut Henriot; Ruinart Pere & Fils - Champagne Brut - 4 Bottiglie (0,75 L)")
+    set_shop_target(cfg, db, {"lot_id": 1})
+    assert shop_context(db)["target"]["id"] == 1
+    r = save_shop_price(cfg, db, {"lot_id": 1, "host": "www.elcorteingles.es", "name": "Sassicaia 2021 Magnum",
+                                  "price": "849", "volume_l": "1.5", "url": "u"})
+    assert r["negozio"] == "El Corte Inglés" and r["per_bottiglia"] == 424.5
+    lot = db.conn.execute("SELECT market_per_bottle, value_source FROM lots WHERE id=1").fetchone()
+    assert lot[0] == 424.5 and "El Corte Inglés" in lot[1]
+    with pytest.raises(ValueError):
+        save_shop_price(cfg, db, {"lot_id": 2, "host": "decantalo.com", "price": "40", "volume_l": "0.75"})

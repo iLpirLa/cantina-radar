@@ -513,3 +513,45 @@ def test_vivino_rating_shared_across_formats_and_titles():
     v = Valuator([], [], COSTS, vivino=viv)
     assert v.quality(b)["rating"] == 4.7 and v.quality(c)["rating"] == 4.7   # magnum e pack: stesso punteggio
     assert "rating" not in v.quality(d)                                       # annata diversa: no
+
+
+def test_vinalium_parse_and_match(monkeypatch):
+    from cwmon.shops import Vinalium, best_offer
+    import cwmon.shops as shops
+    monkeypatch.setattr(shops, "robots_allows", lambda url: True)
+    body = [{"name": "VINO TENUTA SAN GUIDO SASSICAIA", "permalink": "https://vinalium.com/shop/tinto/x/",
+             "prices": {"price": "39500", "currency_minor_unit": 2, "currency_code": "EUR"}, "is_in_stock": True,
+             "attributes": [{"name": "Volumen", "terms": [{"name": "75"}]}, {"name": "Añada", "terms": [{"name": "2022"}]}]},
+            {"name": "VINO TENUTA SAN GUIDO SASSICAIA MAGNUM", "permalink": "https://vinalium.com/shop/tinto/y/",
+             "prices": {"price": "84000", "currency_minor_unit": 2, "currency_code": "EUR"},
+             "attributes": [{"name": "Volumen", "terms": [{"name": "150"}]}, {"name": "Añada", "terms": [{"name": "2021"}]}]}]
+
+    class R:
+        status_code = 200
+        def json(self): return body
+        def raise_for_status(self): pass
+
+    class S:
+        def get(self, url, **k): return R()
+
+    offers = Vinalium().search(S(), "san guido sassicaia")
+    assert offers[0]["price"] == 395.0 and offers[0]["vintage"] == 2022 and offers[0]["volume_l"] == 0.75
+    assert offers[1]["volume_l"] == 1.5
+    lot22 = _lot(title="2022 Tenuta San Guido, Sassicaia - Bolgheri - 1 Bottiglia (0,75 L)", mixed=0)
+    lot21 = _lot(title="2021 Tenuta San Guido - Sassicaia - Bolgheri - 1 Magnum (1,5 L)", mixed=0)
+    lot19 = _lot(title="2019 Tenuta San Guido, Sassicaia - Bolgheri - 1 Bottiglia (0,75 L)", mixed=0)
+    assert best_offer(lot22, offers)["price"] == 395.0
+    assert best_offer(lot21, offers)["volume_l"] == 1.5
+    assert best_offer(lot19, offers) is None  # annata diversa: non confrontabile
+
+
+def test_shop_price_is_primary_source():
+    lot = _lot(title="2021 Tenuta San Guido - Sassicaia - Bolgheri - 1 Magnum (1,5 L)", mixed=0, current_bid=500)
+    shop = [{"shop": "vinalium", "wine_key": lot["wine_key"], "vintage": 2021, "wine_name": lot["wine_name"],
+             "name": "SASSICAIA MAGNUM", "price": 840.0, "volume_l": 1.5, "url": "u"}]
+    v = Valuator([], [], COSTS, shops=shop)
+    s = v.score(lot, 0.25)
+    assert s["market_per_bottle"] == 420.0 and "negozi (Vinalium)" in s["value_source"] and s["confidence"] >= 0.85
+    assert s["shops"][0]["price"] == 420.0
+    mixed = _lot(title="Domaine A ; Domaine B - Rhône - 4 Bottles (0.75L)", mixed=1)
+    assert v._from_shops(mixed) is None

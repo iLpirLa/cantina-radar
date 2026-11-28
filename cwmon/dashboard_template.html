@@ -261,6 +261,19 @@ function vivinoSearchUrl(l, withVintage = true) {
   const name = String([l.pr, l.cu].filter(Boolean).join(" ") || l.t || "").replace(/"/g, "");
   return `https://www.vivino.com/search/wines?q=${encodeURIComponent(name + (withVintage && l.v ? " " + l.v : ""))}`;
 }
+function shopQuery(l) {
+  return String([l.pr, l.cu].filter(Boolean).join(" ") || l.t || "").replace(/"/g, "").trim();
+}
+function shopLinks(l) {
+  const q = shopQuery(l), v = l.v ? " " + l.v : "";
+  const g = site => `https://www.google.com/search?q=${encodeURIComponent(`site:${site} ${q}${v}`)}`;
+  return [
+    ["El Corte Inglés", g("elcorteingles.es")],
+    ["Decantalo", g("decantalo.com")],
+    ["Vinatis", g("vinatis.es")],
+    ["Vinalium", `https://www.vinalium.com/?s=${encodeURIComponent(q)}&post_type=product`],
+  ].map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join(" · ");
+}
 function searchLinks(l) {
   const name = String([l.pr, l.cu].filter(Boolean).join(" ") || l.t || "");
   const ws = `https://www.wine-searcher.com/find/${encodeURIComponent(name.toLowerCase()).replace(/%20/g, "+")}${l.v ? "/" + l.v : ""}`;
@@ -316,6 +329,7 @@ function lotCard(l) {
     l.ty ? `<span class="chip">${esc((DATA.wine_types || {})[l.ty] || l.ty)}</span>` : (l.cat && SPIRITS.has(l.cat) ? `<span class="chip">${esc(l.cat)}</span>` : ""),
     l.rt ? `<a class="chip star" href="${esc(l.ru || vivinoSearchUrl(l))}" target="_blank" rel="noopener" title="Valutazione media degli utenti Vivino: apri la scheda">★ ${Number(l.rt).toFixed(1).replace(".", ",")} Vivino${l.rc ? ` · ${Number(l.rc).toLocaleString("it-IT")} voti` : ""} ↗</a>`
       : (l.pr && !SPIRITS.has(l.cat)) ? `<a class="chip" href="${esc(vivinoSearchUrl(l, !l.mix))}" target="_blank" rel="noopener" title="Punteggio non ancora disponibile: cerca il vino su Vivino">Vivino ↗</a>` : "",
+    ...(l.sh || []).map(o => `<a class="chip" style="color:#9fd3b4;border-color:#2f5a43" href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.name)}">🛒 ${esc(o.shop.charAt(0).toUpperCase() + o.shop.slice(1))} ${eur(o.price)}/bott. ↗</a>`),
     l.cs ? `<span class="chip critic" title="Punteggio della critica inserito da te">✎ ${esc(l.cs)}</span>` : "",
     l.mix ? `<span class="chip warn">lotto misto</span>` : "",
     l.po ? `<span class="chip warn" title="Il venditore non spedisce: il lotto va ritirato di persona">solo ritiro</span>` : "",
@@ -344,6 +358,7 @@ function lotCard(l) {
       <h3><a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t)}</a></h3>
       <div class="chips">${chips}</div>
       <div class="meta"><span class="${soon ? "soon" : ""}">${left(l.end)}</span> · offerta attuale <b>${eur(l.bid)}</b></div>
+      ${!SPIRITS.has(l.cat) ? `<div class="src" style="margin-top:6px">Prezzi nei negozi: ${shopLinks(l)}</div>` : ""}
       <div class="actions" style="margin-top:10px"><a class="btn small" href="${esc(l.u)}" target="_blank" rel="noopener">Apri su Catawiki ↗</a>
         <a class="btn small" href="${esc(googleUrl(l))}" target="_blank" rel="noopener" title="Cerca cantina, vino e annata su Google per confrontare i prezzi nei negozi online">Cerca su Google ↗</a></div>
     </div>
@@ -638,7 +653,7 @@ function renderHelp() {
     <dt>Sconto (es. −38%)</dt><dd>Quanto risparmieresti rispetto al valore di mercato se vincessi all'offerta attuale, già al netto di commissione e spedizione. <b>+12%</b> significa che pagheresti il 12% in più del suo valore.</dd>
     <dt>Affare, Interessante…</dt><dd><b>Affare</b>: sconto pari o superiore al tuo obiettivo. <b>Interessante</b>: almeno metà del tuo obiettivo. <b>Prezzo di mercato</b>: più o meno quanto vale. <b>Sopra il mercato</b>: costa più di quanto vale.</dd>
     <dt>Costo a bottiglia</dt><dd>Offerta + commissione Catawiki (tariffa pubblicata: 9% + 3 €) + spedizione, diviso per le bottiglie da 0,75 L (una magnum conta come 2). La spedizione viene letta da Catawiki (segno ✓). Catawiki la carica con una richiesta separata: per insegnare al pulsante a leggerla, apri una volta la pagina di un lotto, scorri fino alla sezione della spedizione e premi il pulsante lì. Finché non è letta, si usa la stima verso il paese scelto (segno ⚠) (${eur(DATA.costs.spedizione_lotto)} a lotto + ${eur(DATA.costs.spedizione_extra_bottiglia)} per ogni bottiglia in più, modificabile nel riquadro "Il tuo obiettivo"), diviso per le bottiglie da 0,75 L. Una magnum conta come 2.</dd>
-    <dt>Valore di mercato</dt><dd>Quanto vale una bottiglia. Se lo inserisci tu (con "Correggi il valore" o nella scheda Da valutare) vale sempre il tuo, per quel vino e quell'annata, anche nelle aste future. Altrimenti l'app combina il file riferimenti.csv, lo storico delle aste Catawiki chiuse e il prezzo Vivino.</dd>
+    <dt>Valore di mercato</dt><dd>Quanto vale una bottiglia. Se lo inserisci tu (con "Correggi il valore" o nella scheda Da valutare) vale sempre il tuo, per quel vino e quell'annata, anche nelle aste future. Altrimenti l'app usa come riferimento primario i <b>prezzi dei negozi online</b> (🛒, stessa annata, riportati alla bottiglia da 0,75 L), poi lo storico delle aste Catawiki chiuse e il prezzo Vivino. Vinalium viene letto in automatico; El Corte Inglés, Decantalo e Vinatis non consentono la lettura automatica: sotto ogni lotto trovi i collegamenti per cercarli con un clic e salvare il prezzo con "Correggi il valore".</dd>
     <dt>Affidabilità</dt><dd>Quanto è solida la stima del valore. <b>Alta</b> se viene da un tuo prezzo o da più vendite simili, <b>bassa</b> se si basa su un solo dato indiretto. Le occasioni richiedono almeno un'affidabilità media.</dd>
     <dt>Offri al massimo</dt><dd>L'offerta oltre la quale lo sconto scende sotto il tuo obiettivo. È il numero da tenere a mente quando rilanci negli ultimi minuti.</dd>
     <dt>★ Vivino</dt><dd>Valutazione media degli utenti Vivino (scala 1–5) e numero di voti. Sopra 4,0 è un vino molto apprezzato, sopra 4,3 eccellente. Clicca il punteggio per aprire la scheda su Vivino.</dd>

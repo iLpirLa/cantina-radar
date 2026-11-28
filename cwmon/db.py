@@ -85,6 +85,21 @@ CREATE TABLE IF NOT EXISTS manual_values (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_manual ON manual_values(wine_key, COALESCE(vintage, -1));
 
+CREATE TABLE IF NOT EXISTS shop_prices (
+    shop       TEXT,
+    wine_key   TEXT,
+    vintage    INTEGER,
+    wine_name  TEXT,
+    query      TEXT,
+    name       TEXT,
+    price      REAL,      -- prezzo del prodotto trovato (NULL = non trovato)
+    volume_l   REAL,
+    url        TEXT,
+    in_stock   INTEGER,
+    fetched_at INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shop ON shop_prices(shop, wine_key, COALESCE(vintage, 0));
+
 CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -113,7 +128,7 @@ class DB:
         for name, typ in (("rating", "REAL"), ("rating_count", "INTEGER"), ("rating_url", "TEXT"),
                           ("critic_score", "TEXT"), ("ship_it", "REAL"), ("ship_es", "REAL"), ("ship_any", "REAL"),
                           ("fee_pct", "REAL"), ("fee_fixed", "REAL"), ("details_at", "INTEGER"),
-                          ("pickup_only", "INTEGER")):
+                          ("pickup_only", "INTEGER"), ("shops_json", "TEXT")):
             if name not in cols:
                 self.conn.execute(f"ALTER TABLE lots ADD COLUMN {name} {typ}")
         self.conn.commit()
@@ -156,10 +171,10 @@ class DB:
     def save_score(self, lot_id: int, s: dict) -> None:
         self.conn.execute(
             "UPDATE lots SET market_per_bottle=?, cost_per_bottle=?, discount=?, confidence=?, value_source=?, "
-            "max_bid=?, scored_at=?, rating=?, rating_count=?, rating_url=?, critic_score=? WHERE id=?",
+            "max_bid=?, scored_at=?, rating=?, rating_count=?, rating_url=?, critic_score=?, shops_json=? WHERE id=?",
             (s.get("market_per_bottle"), s.get("cost_per_bottle"), s.get("discount"), s.get("confidence"),
              s.get("value_source"), s.get("max_bid"), int(time.time()), s.get("rating"), s.get("rating_count"),
-             s.get("rating_url"), s.get("critic_score"), lot_id),
+             s.get("rating_url"), s.get("critic_score"), json.dumps(s["shops"]) if s.get("shops") else None, lot_id),
         )
 
     def commit(self) -> None:

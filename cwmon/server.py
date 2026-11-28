@@ -175,6 +175,9 @@ def ingest(cfg: dict, db: DB, payload: dict) -> dict:
     if cfg.get("vivino", {}).get("attivo", True) and not cfg.get("_no_background"):
         from .vivino import enrich_in_background
         res["vivino"] = enrich_in_background(cfg)
+    if cfg.get("negozi", {}).get("attivo", True) and not cfg.get("_no_background"):
+        from .shops import enrich_in_background as shops_bg
+        res["negozi"] = shops_bg(cfg)
     log.info("Importazione dal browser: %s", res)
     return res
 

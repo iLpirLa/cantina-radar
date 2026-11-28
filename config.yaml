@@ -83,3 +83,12 @@ vivino:
   # Ricerche massime a ogni pressione del pulsante (solo vini che chiudono entro 48 ore).
   # Se Vivino rifiuta le richieste, l'app si ferma per 12 ore.
   ricerche: 12
+
+negozi:
+  # Prezzi dei negozi online usati come riferimento primario per il valore di mercato.
+  # Letto in automatico: Vinalium. El Corte Inglés, Decantalo e Vinatis non consentono la lettura
+  # automatica: nella dashboard trovi i collegamenti per cercarli con un clic.
+  attivo: true
+  pausa: 3.0
+  # Ricerche massime per negozio a ogni pressione del pulsante (solo vini che chiudono entro 48 ore)
+  ricerche: 12

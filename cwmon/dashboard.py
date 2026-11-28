@@ -41,6 +41,7 @@ def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
             "fp": lc["commissione_pct"], "ff": lc["commissione_fissa"], "fs": fee_src,
             "sl": lc["spedizione_lotto"], "sx": lc["spedizione_extra_bottiglia"], "ss": ship_src,
             "po": r["pickup_only"],
+            "sh": json.loads(r["shops_json"]) if r["shops_json"] else None,
         })
     history = []
     costs = effective_costs(cfg, db)

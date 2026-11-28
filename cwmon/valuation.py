@@ -87,8 +87,12 @@ def max_bid_for(target_per_bottle: float, bottle_eq: float, bottles: int, costs:
 
 class Valuator:
     def __init__(self, refs: list[Reference], history_rows, costs: dict, match_min: float = 88,
-                 vivino: dict | None = None, manual: list | None = None):
+                 vivino: dict | None = None, manual: list | None = None, shops: list | None = None):
         self.refs = refs
+        self.shops = [dict(x) for x in (shops or []) if x["price"]]
+        self._shop_key: dict = {}
+        for x in self.shops:
+            self._shop_key.setdefault((x["wine_key"], x["vintage"]), []).append(x)
         self.vivino = vivino or {}
         self._viv_named = [v for v in self.vivino.values() if v.get("wine_name") and v.get("rating")]
         self.manual = [dict(m) for m in (manual or [])]
@@ -164,6 +168,34 @@ class Valuator:
         # prezzo da negozio: tende a sovrastimare il valore in asta, quindi affidabilità bassa
         return {"value": float(v["price"]), "conf": 0.45, "src": "prezzo Vivino (negozio)", "n": 1}
 
+    def shop_offers(self, lot) -> list[dict]:
+        """Prezzi dei negozi per lo stesso vino e annata (anche se il titolo del lotto è scritto diversamente)."""
+        offers = list(self._shop_key.get((lot["wine_key"], lot["vintage"]), []))
+        if not offers:
+            for x in self.shops:
+                if x["vintage"] == lot["vintage"] and similarity(lot["wine_name"] or "", x["wine_name"] or "") >= 92:
+                    offers.append(x)
+        best = {}
+        for x in offers:  # un'offerta per negozio
+            per_bottle = x["price"] / max(0.1, (x["volume_l"] or 0.75) / 0.75)
+            if x["shop"] not in best or per_bottle < best[x["shop"]]["per_bottle"]:
+                best[x["shop"]] = dict(x, per_bottle=round(per_bottle, 2))
+        return list(best.values())
+
+    def _from_shops(self, lot) -> dict | None:
+        try:
+            if lot["mixed"]:
+                return None
+        except (IndexError, KeyError):
+            pass
+        offers = self.shop_offers(lot)
+        if not offers:
+            return None
+        vals = sorted(o["per_bottle"] for o in offers)
+        names = ", ".join(sorted({o["shop"].capitalize() for o in offers}))
+        # prezzo nei negozi: riferimento primario scelto dall'utente
+        return {"value": statistics.median(vals), "conf": 0.85, "src": f"negozi ({names})", "n": len(vals)}
+
     def _from_refs(self, lot) -> dict | None:
         best, best_s = None, 0.0
         for ref in self.refs:
@@ -237,8 +269,8 @@ class Valuator:
         if not lot["parse_ok"]:
             # lotti misti o non interpretabili: solo stima esperto
             return self._from_estimate(lot)
-        sources = [s for s in (self._from_refs(lot), self._from_history(lot), self._from_estimate(lot),
-                               self._from_vivino(lot)) if s]
+        sources = [s for s in (self._from_shops(lot), self._from_refs(lot), self._from_history(lot),
+                               self._from_estimate(lot), self._from_vivino(lot)) if s]
         if not sources:
             other = self._from_history_other(lot)
             return other
@@ -273,6 +305,13 @@ class Valuator:
         v = self.vivino_for(lot)
         if v and v.get("rating"):
             out.update(rating=v["rating"], rating_count=v.get("rating_count"), rating_url=v.get("url"))
+        try:
+            is_mixed = bool(lot["mixed"])
+        except (IndexError, KeyError):
+            is_mixed = not lot["parse_ok"]
+        offers = self.shop_offers(lot) if not is_mixed else []
+        if offers:
+            out["shops"] = [{"shop": o["shop"], "price": o["per_bottle"], "url": o["url"], "name": o["name"]} for o in offers]
         m = self.manual_for(lot)
         if m and m.get("score"):
             out["critic_score"] = m["score"]

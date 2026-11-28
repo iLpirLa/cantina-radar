@@ -26,6 +26,18 @@ Per ogni lotto la colonna di destra mostra il conto completo: offerta + commissi
 
 Nella scheda **Occasioni**, sotto le occasioni sicure, la sezione **Da verificare** mostra i lotti che superano il tuo sconto ma hanno un valore di mercato solo indicativo. Sotto c'è **fino a che offerta conviene salire** per restare nel tuo sconto.
 
+## Prezzi dei negozi online (riferimento primario)
+
+Il valore di mercato usa come **riferimento primario** i prezzi dei negozi online, a parità di vino e annata, riportati alla bottiglia da 0,75 L (una magnum a 840 € vale 420 € a bottiglia). Nella scheda compaiono come 🛒.
+
+| Negozio | Come viene usato |
+|---|---|
+| **Vinalium** | In automatico: dopo ogni pressione del pulsante l'app cerca in background i vini che chiudono entro 48 ore (al massimo 12 ricerche, una ogni 3 secondi, archivio di 7 giorni). La ricerca pubblica del sito fornisce prezzo, annata e formato. |
+| **El Corte Inglés**, **Decantalo** | Solo a mano: il loro `robots.txt` vieta la ricerca ai programmi automatici. Sotto ogni lotto c'è il collegamento per cercare quel vino e annata sul sito; trovato il prezzo, lo salvi con "Correggi il valore". |
+| **Vinatis** | Solo a mano: il sito rifiuta le richieste automatiche. Collegamento di ricerca come sopra. |
+
+Se un sito rifiuta le richieste automatiche, l'app sospende le ricerche su quel sito per 12 ore. Il valore che inserisci tu ha sempre la precedenza.
+
 ## Punteggi dei vini
 
 - **★ Vivino** (automatico): valutazione media degli utenti Vivino, su scala 1–5, con il numero di voti. Dopo ogni pressione del pulsante l'app cerca in background i vini nuovi, al massimo una volta ogni 30 giorni per vino. Se Vivino mostra anche un prezzo in euro per quell'annata, lo usa come fonte di valore secondaria. Vivino non ha un'API ufficiale: l'app usa la sua ricerca pubblica, con poche richieste distanziate, e se Vivino la blocca smette di cercare. Per una prova: `python -m cwmon vivino "Sassicaia 2015"`.
@@ -35,6 +47,7 @@ Nella scheda **Occasioni**, sotto le occasioni sicure, la sezione **Da verificar
 
 | Fonte | Affidabilità | Come funziona |
 |---|---|---|
+| Prezzi dei negozi online 🛒 | alta (85%) | Mediana dei prezzi trovati nei negozi per lo stesso vino e annata (vedi sopra) |
 | `riferimenti.csv` | alta (90%) | I prezzi che inserisci tu, per bottiglia (da Wine-Searcher, Vivino, la tua enoteca…) |
 | Storico stessa annata | 45–85% | Prezzi finali delle aste Catawiki chiuse, registrati automaticamente dall'app. Più vendite = più affidabile |
 | Prezzo Vivino | 45% | Prezzo da negozio mostrato da Vivino per quell'annata. Di solito è più alto del prezzo in asta, quindi da solo non basta per segnalare un'occasione |
@@ -161,6 +174,7 @@ cwmon/
   web/             pulsante per il browser (bookmarklet), pagina di installazione e di importazione
   server.py        server locale: dashboard, importazione, impostazioni, prezzi e storico
   vivino.py        punteggio Vivino (ricerca pubblica, con archivio locale)
+  shops.py         prezzi dei negozi online (Vinalium in automatico)
   lotdetails.py    spedizione e commissione lette dalla pagina del lotto
   catawiki.py      interpretazione dei dati Catawiki (offerte live, elenchi)
   parser.py        interpretazione dei titoli (annata, produttore, formato, n. bottiglie)

@@ -27,6 +27,7 @@ DEFAULTS = {
     "dashboard": {"cartella": "site", "ore_max": 48},
     "browser": {"pagine": 30, "dettagli": 60},
     "vivino": {"attivo": True, "pausa": 4.0, "ricerche": 12},
+    "negozi": {"attivo": True, "pausa": 3.0, "ricerche": 12},
 }
 
 

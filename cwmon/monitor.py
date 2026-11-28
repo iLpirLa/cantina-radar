@@ -98,8 +98,9 @@ def score_all(cfg: dict, db: DB) -> Valuator:
         "WHERE lot_id IN (SELECT id FROM lots WHERE mixed=1) AND wine_key NOT LIKE 'lotto:%'")
     db.commit()
     manual = db.conn.execute("SELECT * FROM manual_values").fetchall()
+    shops = db.conn.execute("SELECT * FROM shop_prices WHERE price IS NOT NULL").fetchall()
     val = Valuator(refs, db.history(int(cfg["valutazione"]["giorni_storico"])), effective_costs(cfg, db),
-                   float(cfg["valutazione"]["match_minimo"]), vivino, manual)
+                   float(cfg["valutazione"]["match_minimo"]), vivino, manual, shops)
     target = float(effective_alert_cfg(cfg, db)["sconto_minimo"])
     for lot in db.open_lots():
         s = val.score(lot, target)

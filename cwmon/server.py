@@ -347,6 +347,31 @@ def save_shop_price(cfg: dict, db: DB, data: dict) -> dict:
             "valore": row["market_per_bottle"], "sconto": row["discount"]}
 
 
+def agent_token(db: DB) -> str:
+    """Codice segreto locale: solo chi lo conosce (la tua dashboard e le richieste che prepara) può salvare prezzi
+    aprendo un indirizzo, così nessun altro sito può farlo al posto tuo."""
+    import secrets
+    t = db.get("agent_token")
+    if not t:
+        t = secrets.token_urlsafe(12)
+        db.set("agent_token", t)
+    return t
+
+
+def save_shop_price_agent(cfg: dict, db: DB, data: dict) -> dict:
+    import hmac
+    if not hmac.compare_digest(str(data.get("t") or ""), agent_token(db)):
+        raise ValueError("codice non valido: usa il pulsante 'Aggiorna prezzo di mercato' della dashboard")
+    host = str(data.get("host") or data.get("shop") or "")
+    if host and "." not in host:  # nome del negozio invece del dominio
+        key = re.sub(r"[^a-z]", "", host.lower().replace("é", "e"))
+        host = {"elcorteingles": "elcorteingles.es", "decantalo": "decantalo.com", "vinatis": "vinatis.es",
+                "vinalium": "vinalium.com"}.get(key, host)
+    if not str(data.get("lot_id") or "").isdigit():
+        raise ValueError("numero del lotto mancante nell'indirizzo")
+    return save_shop_price(cfg, db, dict(data, host=host))
+
+
 def import_history_csv(cfg: dict, db: DB, text: str) -> dict:
     """Importa vendite passate da CSV: titolo (stile Catawiki), prezzo_finale, [data gg/mm/aaaa]."""
     import csv
@@ -419,6 +444,7 @@ def write_static(cfg: dict, port: int) -> Path:
     (site / "installa.html").write_text(inst, encoding="utf-8")
     (site / "ingest.html").write_text((WEB / "ingest.html").read_text(encoding="utf-8"), encoding="utf-8")
     (site / "shop.html").write_text((WEB / "shop.html").read_text(encoding="utf-8"), encoding="utf-8")
+    (site / "salva-prezzo.html").write_text((WEB / "salva-prezzo.html").read_text(encoding="utf-8"), encoding="utf-8")
     return site
 
 
@@ -466,6 +492,7 @@ def make_handler(cfg: dict, site: Path):
             routes = {"/api/ingest": ingest, "/api/settings": update_settings, "/api/reference": add_reference,
                       "/api/reference/remove": remove_reference,
                       "/api/shop-target": set_shop_target, "/api/shop-price": save_shop_price,
+                      "/api/shop-price-agent": save_shop_price_agent,
                       "/api/storico-csv": lambda c, d, p: import_history_csv(c, d, str(p.get("csv") or ""))}
             fn = routes.get(self.path)
             if fn is None:

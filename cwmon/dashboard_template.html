@@ -200,6 +200,7 @@ Punteggi da Vivino (community, scala 1–5). Commissione Catawiki 9% + 3 €.</f
     <input class="yr" type="number" id="yFrom" placeholder="dal" min="1850" max="2100">
     <input class="yr" type="number" id="yTo" placeholder="al" min="1850" max="2100">
     <label class="toggle"><input type="checkbox" id="noSpirits" checked> Nascondi distillati</label>
+    <button class="btn small" id="askTop" title="Claude aggiorna con i prezzi dei negozi i primi 5 vini di questa lista">🤖 Aggiorna prezzi (primi 5)</button>
   </div>
 </template>
 
@@ -261,8 +262,39 @@ function vivinoSearchUrl(l, withVintage = true) {
   const name = String([l.pr, l.cu].filter(Boolean).join(" ") || l.t || "").replace(/"/g, "");
   return `https://www.vivino.com/search/wines?q=${encodeURIComponent(name + (withVintage && l.v ? " " + l.v : ""))}`;
 }
+function agentPrompt(lots) {
+  const base = location.origin, tok = DATA.agent_token;
+  const wines = lots.map((l, i) => {
+    const q = shopQuery(l) + (l.v ? " " + l.v : "");
+    return `${i + 1}. «${l.t}» — annata ${l.v || "non indicata"}. Testo da cercare: "${q}"
+   Indirizzo per salvare un prezzo di questo vino:
+   ${base}/salva-prezzo.html?t=${tok}&lot=${l.id}&shop=NEGOZIO&price=PREZZO&vol=LITRI&url=URL_PRODOTTO&name=NOME_PRODOTTO`;
+  }).join("\n");
+  return `Usa Claude in Chrome per aggiornare il prezzo di mercato di ${lots.length > 1 ? "questi vini" : "questo vino"} nella mia app Cantina Radar (gira sul mio computer).
+
+${wines}
+
+Per ogni vino, cerca il prodotto su questi tre negozi, uno alla volta: El Corte Inglés (elcorteingles.es), Decantalo (decantalo.com), Vinatis (vinatis.es). Puoi usare la ricerca del sito oppure Google con "site:elcorteingles.es <testo da cercare>".
+Regole:
+- Vale solo lo stesso vino (stessa cantina e stessa etichetta) e la stessa annata. Se l'annata non c'è o è diversa, non salvare nulla per quel negozio.
+- Leggi il prezzo in euro mostrato sulla pagina del prodotto e il formato della bottiglia in litri (75 cl = 0.75, magnum 150 cl = 1.5).
+- Non aggiungere nulla al carrello, non acquistare, non accedere ad account.
+- Per ogni prezzo trovato apri nel browser l'indirizzo di salvataggio di quel vino (indicato sopra), sostituendo:
+  NEGOZIO = Decantalo, Vinatis oppure ElCorteIngles · PREZZO = prezzo con il punto decimale (es. 89.50) ·
+  LITRI = formato in litri (es. 0.75) · URL_PRODOTTO = indirizzo della pagina del prodotto, codificato per URL ·
+  NOME_PRODOTTO = nome del prodotto, codificato per URL.
+  La pagina deve rispondere "PREZZO SALVATO". Se risponde "ERRORE", dimmi il messaggio.
+Alla fine riassumi in una tabella: vino, negozio, prezzo, formato, salvato sì/no.`;
+}
+function askClaude(lots) {
+  const prompt = agentPrompt(lots);
+  const copy = () => { try { navigator.clipboard.writeText(prompt); return true; } catch (e) { return false; } };
+  const copied = copy();
+  location.href = "claude://claude.ai/new?q=" + encodeURIComponent(prompt);
+  toast(`🤖 Si apre Claude con la richiesta già scritta: premi Invio.${copied ? " La richiesta è anche negli appunti: se Claude non si apre, incollala nel pannello di Claude in Chrome." : ""}`);
+}
 function shopQuery(l) {
-  return String([l.pr, l.cu].filter(Boolean).join(" ") || l.t || "").replace(/"/g, "").trim();
+  return String([l.pr, l.cu || l.ap].filter(Boolean).join(" ") || l.t || "").replace(/"/g, "").trim();
 }
 function shopLinks(l) {
   const q = shopQuery(l), v = l.v ? " " + l.v : "";
@@ -361,7 +393,8 @@ function lotCard(l) {
       ${!SPIRITS.has(l.cat) && !l.mix ? `<div class="src" style="margin-top:6px">Prezzi nei negozi: ${shopLinks(l)}
         <span title="Apri il vino sul sito del negozio e premi il pulsante 🍷 Cantina Radar: il prezzo viene salvato per questo vino">· poi premi 🍷 sul prodotto</span></div>` : ""}
       <div class="actions" style="margin-top:10px"><a class="btn small" href="${esc(l.u)}" target="_blank" rel="noopener">Apri su Catawiki ↗</a>
-        <a class="btn small" href="${esc(googleUrl(l))}" target="_blank" rel="noopener" title="Cerca cantina, vino e annata su Google per confrontare i prezzi nei negozi online">Cerca su Google ↗</a></div>
+        <a class="btn small" href="${esc(googleUrl(l))}" target="_blank" rel="noopener" title="Cerca cantina, vino e annata su Google per confrontare i prezzi nei negozi online">Cerca su Google ↗</a>
+        ${LIVE && !l.mix && !SPIRITS.has(l.cat) && l.pr ? `<button class="btn small" data-ask="${l.id}" title="Claude cerca il vino su El Corte Inglés, Decantalo e Vinatis nel tuo Chrome e salva qui i prezzi trovati">🤖 Aggiorna prezzo di mercato</button>` : ""}</div>
     </div>
     <div class="verdict">${right}</div>
   </article>`;
@@ -434,6 +467,12 @@ function renderList(rows, empty, hint, extra) {
   $("#q").oninput = e => { ui.q = e.target.value; refreshList(); };
   $("#sort").onchange = e => { ui.sort = e.target.value; refreshList(); };
   $("#noSpirits").onchange = e => { ui.noSpirits = e.target.checked; refreshList(); };
+  $("#askTop").hidden = !LIVE;
+  $("#askTop").onclick = () => {
+    const top = sortRows(currentRows().filter(baseFilter)).filter(l => !l.mix && l.pr && !SPIRITS.has(l.cat)).slice(0, 5);
+    if (!top.length) return toast("Nessun vino da aggiornare in questa lista.");
+    askClaude(top);
+  };
   refreshList();
 }
 
@@ -680,6 +719,10 @@ async function api(path, body) {
   } catch (e) { return { error: e.message }; }
 }
 function bindForms() {
+  document.querySelectorAll("[data-ask]").forEach(b => b.onclick = () => {
+    const l = DATA.lots.find(x => x.id === +b.dataset.ask);
+    if (l) askClaude([l]);
+  });
   // clic su un negozio: l'app ricorda il vino, così il pulsante sul sito del negozio sa a chi associare il prezzo
   document.querySelectorAll("a[data-target]").forEach(a => a.addEventListener("click", () => {
     if (LIVE) fetch("/api/shop-target", { method: "POST", headers: { "Content-Type": "application/json" },

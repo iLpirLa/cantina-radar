@@ -16,6 +16,11 @@ CATEGORIES = {443: "Vino", 961: "Champagne", 971: "Porto e dolci", 437: "Whisky"
 TEMPLATE = Path(__file__).with_name("dashboard_template.html")
 
 
+def _token(db: DB) -> str:
+    from .server import agent_token
+    return agent_token(db)
+
+
 def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
     out_dir = Path(out_dir or Path(cfg["_root"]) / cfg["dashboard"]["cartella"])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -61,6 +66,7 @@ def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
                      "ore_alla_chiusura": a["ore_alla_chiusura"], "punteggio_minimo": a.get("punteggio_minimo") or 0,
                      "budget_massimo": a.get("budget_massimo") or 0, "pausa": bool(a.get("pausa"))},
         "costs": costs, "paesi": PAESI, "wine_types": WINE_TYPES,
+        "agent_token": _token(db),
         "lots": lots,
         "history": history,
         "vivino_blocked_until": ((db.get("vivino_bloccato") or 0) + 12 * 3600)

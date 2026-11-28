@@ -576,3 +576,20 @@ def test_shop_price_saved_from_store_page(tmp_path):
     assert lot[0] == 424.5 and "El Corte Inglés" in lot[1]
     with pytest.raises(ValueError):
         save_shop_price(cfg, db, {"lot_id": 2, "host": "decantalo.com", "price": "40", "volume_l": "0.75"})
+
+
+def test_agent_save_requires_token(tmp_path):
+    from cwmon.server import save_shop_price_agent, agent_token
+    cfg = load_config()
+    cfg["db_path"] = str(tmp_path / "a.db")
+    cfg["dashboard"]["cartella"] = str(tmp_path / "site")
+    db = DB(cfg["db_path"])
+    _add_lot(db, 5, "2023 Domaine Jacques Carillon - Puligny Montrachet - 2 Bottiglie (0,75 L)", bid=43)
+    with pytest.raises(ValueError):
+        save_shop_price_agent(cfg, db, {"t": "sbagliato", "lot_id": "5", "shop": "Decantalo", "price": "92.5"})
+    tok = agent_token(db)
+    assert agent_token(db) == tok  # stabile
+    r = save_shop_price_agent(cfg, db, {"t": tok, "lot_id": "5", "shop": "ElCorteIngles", "price": "92.50", "volume_l": "0.75"})
+    assert r["negozio"] == "El Corte Inglés" and r["per_bottiglia"] == 92.5
+    with pytest.raises(ValueError):
+        save_shop_price_agent(cfg, db, {"t": tok, "lot_id": "LOTTO", "shop": "Decantalo", "price": "90"})

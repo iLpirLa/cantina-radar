@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Cantina Radar · salva prezzo</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#16110f;color:#f3ebe4;font:15px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .box{max-width:520px;padding:28px;text-align:center}
+  h1{font:600 24px Georgia,serif;margin:0 0 12px} h1 span{color:#d6b26e;font-style:italic;font-weight:400}
+  .ok{color:#62c48f} .err{color:#d06a62} .mute{color:#a8978b;font-size:14px}
+</style></head>
+<body><div class="box">
+  <h1>Cantina <span>Radar</span></h1>
+  <p id="s">Salvataggio del prezzo…</p>
+  <p class="mute" id="d"></p>
+</div>
+<script>
+// Indirizzo usato da Claude (Claude in Chrome) per riportare un prezzo trovato in un negozio:
+// /salva-prezzo.html?t=CODICE&lot=ID&shop=El%20Corte%20Ingles&price=89.50&vol=0.75&url=...&name=...
+(async () => {
+  const q = new URLSearchParams(location.search), s = document.getElementById("s");
+  const body = { t: q.get("t"), lot_id: q.get("lot"), shop: q.get("shop"), host: q.get("host"), price: q.get("price"),
+                 volume_l: q.get("vol") || 0.75, url: q.get("url"), name: q.get("name") };
+  history.replaceState(null, "", location.pathname);  // il codice non resta nella cronologia
+  try {
+    const r = await fetch("/api/shop-price-agent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    s.className = "ok";
+    s.textContent = `✓ PREZZO SALVATO: ${j.negozio} € ${j.per_bottiglia.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} a bottiglia da 0,75 L`;
+    document.getElementById("d").textContent = j.vino + (j.sconto != null ? ` · sconto attuale ${Math.round(j.sconto * 100)}%` : "");
+  } catch (e) {
+    s.className = "err"; s.textContent = "ERRORE: " + e.message;
+  }
+})();
+</script>
+</body></html>

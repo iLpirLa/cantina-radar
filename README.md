@@ -35,6 +35,9 @@ Il valore di mercato usa come **riferimento primario** i prezzi dei negozi onlin
 | **Vinalium** | In automatico: dopo ogni pressione del pulsante l'app cerca in background i vini che chiudono entro 48 ore (al massimo 12 ricerche, una ogni 3 secondi, archivio di 7 giorni). La ricerca pubblica del sito fornisce prezzo, annata e formato. |
 | **El Corte Inglés**, **Decantalo**, **Vinatis** (e qualsiasi altro negozio) | Con il pulsante, due clic: il loro `robots.txt` vieta la ricerca ai programmi (Vinatis rifiuta le richieste automatiche), quindi la lettura parte da te. Sotto ogni lotto clicca il negozio: si apre la ricerca di quel vino e annata. Apri il prodotto giusto e premi **🍷 Cantina Radar** nei preferiti: il pulsante legge nome, prezzo e formato dalla pagina, ti chiede conferma (con il vino in asta già selezionato) e salva il prezzo per quel vino e annata. |
 
+### 🤖 Aggiorna prezzo di mercato (con Claude)
+Sotto ogni vino c'è il pulsante **🤖 Aggiorna prezzo di mercato** (e, sopra le liste, **🤖 Aggiorna prezzi (primi 5)**). Apre **Claude Desktop** con una richiesta già scritta: Claude usa **Claude in Chrome** per cercare il vino su El Corte Inglés, Decantalo e Vinatis nel tuo Chrome e, se trova la stessa annata, salva il prezzo in Cantina Radar aprendo un indirizzo protetto da un codice segreto. Tu devi solo premere **Invio** (e approvare le azioni nel browser, se Claude te lo chiede). Servono Claude Desktop e l'estensione Claude in Chrome collegata; la richiesta viene anche copiata negli appunti, così puoi incollarla nel pannello di Claude in Chrome se preferisci.
+
 Se un sito rifiuta le richieste automatiche, l'app sospende le ricerche su quel sito per 12 ore. Il valore che inserisci tu ha sempre la precedenza.
 
 ## Punteggi dei vini

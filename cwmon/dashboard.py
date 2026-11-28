@@ -68,7 +68,8 @@ def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
         "costs": costs, "paesi": PAESI, "wine_types": WINE_TYPES,
         "agent_token": _token(db),
         "lots": lots,
-        "history": history,
+        "history": [],              # lo storico completo sta in history.json (caricato dalla scheda Storico)
+        "hist_count": len(history),
         "vivino_blocked_until": ((db.get("vivino_bloccato") or 0) + 12 * 3600)
                                 if (db.get("vivino_bloccato") or 0) + 12 * 3600 > time.time() else 0,
     }
@@ -77,4 +78,5 @@ def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
     out = out_dir / "index.html"
     out.write_text(html, encoding="utf-8")
     (out_dir / "data.json").write_text(data, encoding="utf-8")
+    (out_dir / "history.json").write_text(json.dumps(history, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return out

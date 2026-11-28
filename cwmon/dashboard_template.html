@@ -200,7 +200,12 @@ Punteggi da Vivino (community, scala 1–5). Commissione Catawiki 9% + 3 €.</f
     <input class="yr" type="number" id="yFrom" placeholder="dal" min="1850" max="2100">
     <input class="yr" type="number" id="yTo" placeholder="al" min="1850" max="2100">
     <label class="toggle"><input type="checkbox" id="noSpirits" checked> Nascondi distillati</label>
-    <button class="btn small" id="askTop" title="Claude aggiorna con i prezzi dei negozi i primi 5 vini di questa lista">🤖 Aggiorna prezzi (primi 5)</button>
+    <span id="askBox" style="display:inline-flex;gap:6px;align-items:center">
+      <button class="btn small" id="askTop" title="Claude cerca nei negozi i primi vini di questa lista, nell'ordine e con i filtri che vedi, e salva i prezzi">🤖 Aggiorna prezzi</button>
+      <select id="askN" title="Quanti vini aggiornare">
+        <option value="5">primi 5</option><option value="10">primi 10</option><option value="20">primi 20</option><option value="30">primi 30</option>
+      </select>
+    </span>
   </div>
 </template>
 
@@ -213,6 +218,7 @@ const pct = v => v == null ? "–" : (v > 0 ? "−" : v < 0 ? "+" : "") + Math.a
 const now = () => Date.now() / 1000;
 const LIVE = location.protocol.startsWith("http") && !location.hostname.endsWith("github.io");
 const SPIRITS = new Set(["Whisky", "Distillati"]);
+const MANUAL_SHOPS = new Set(["El Corte Inglés", "Decantalo", "Vinatis"]);
 let tab = new URLSearchParams(location.search).get("tab") || "deals";
 const ui = { q: "", sort: "best", noSpirits: true, type: "", yFrom: "", yTo: "" };
 
@@ -406,7 +412,7 @@ function counts() {
   $("#nDeals").textContent = nm ? `${nd} + ${nm}` : nd;
   $("#nAll").textContent = L.length;
   $("#nTodo").textContent = L.filter(l => l.d == null && !l.mix).length;
-  $("#nHist").textContent = DATA.history.length;
+  $("#nHist").textContent = (DATA.hist_count ?? DATA.history.length).toLocaleString("it-IT");
 }
 
 let currentRows = () => [];
@@ -467,11 +473,20 @@ function renderList(rows, empty, hint, extra) {
   $("#q").oninput = e => { ui.q = e.target.value; refreshList(); };
   $("#sort").onchange = e => { ui.sort = e.target.value; refreshList(); };
   $("#noSpirits").onchange = e => { ui.noSpirits = e.target.checked; refreshList(); };
-  $("#askTop").hidden = !LIVE;
+  $("#askBox").hidden = !LIVE;
+  $("#askN").value = String(ui.askN || 5);
+  $("#askN").onchange = e => { ui.askN = +e.target.value; };
   $("#askTop").onclick = () => {
-    const top = sortRows(currentRows().filter(baseFilter)).filter(l => !l.mix && l.pr && !SPIRITS.has(l.cat)).slice(0, 5);
-    if (!top.length) return toast("Nessun vino da aggiornare in questa lista.");
-    askClaude(top);
+    const n = +$("#askN").value;
+    const all = sortRows(currentRows().filter(baseFilter)).filter(l => !l.mix && l.pr && !SPIRITS.has(l.cat));
+    const fresh = l => (l.sh || []).some(o => MANUAL_SHOPS.has(o.shop) && o.at && now() - o.at < 7 * 86400);
+    const todo = all.filter(l => !fresh(l)), skipped = all.length - todo.length;
+    // un vino per etichetta e annata: lotti dello stesso vino condividono il prezzo
+    const seen = new Set(), pick = [];
+    for (const l of todo) { const k = shopQuery(l) + "|" + (l.v || ""); if (!seen.has(k)) { seen.add(k); pick.push(l); } if (pick.length >= n) break; }
+    if (!pick.length) return toast(skipped ? "Tutti i vini di questa lista hanno già un prezzo di negozio recente." : "Nessun vino da aggiornare in questa lista.");
+    askClaude(pick);
+    if (skipped) setTimeout(() => toast(`🤖 ${pick.length} vini inviati a Claude · saltati ${skipped} che hanno già un prezzo di negozio di questa settimana.`), 6500);
   };
   refreshList();
 }
@@ -580,12 +595,14 @@ function renderSummary() {
     };
   });
 }
+let histShown = 500;
 const hui = { q: "", prod: "", type: "", yFrom: "", yTo: "", dFrom: "", dTo: "", pMin: "", pMax: "", basis: "lot", sort: "recent", noSpirits: true };
 function histFiltered() {
+  const SRC = HIST || [];
   const dFrom = hui.dFrom ? new Date(hui.dFrom + "T00:00:00").getTime() / 1000 : null;
   const dTo = hui.dTo ? new Date(hui.dTo + "T23:59:59").getTime() / 1000 : null;
   const q = hui.q.toLowerCase(), prod = hui.prod.toLowerCase();
-  const rows = DATA.history.filter(h => {
+  const rows = SRC.filter(h => {
     if (hui.noSpirits && SPIRITS.has(h.cat)) return false;
     if (q && !((h.t || "").toLowerCase().includes(q) || String(h.v || "").includes(q))) return false;
     if (prod && !(h.pr || "").toLowerCase().includes(prod)) return false;
@@ -607,7 +624,7 @@ function histFiltered() {
 }
 function median(a) { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
 function histTable() {
-  const R = histFiltered(), H = DATA.history;
+  const R = histFiltered(), H = HIST || [];
   const ppb = R.map(h => h.ppb).filter(v => v != null);
   const med = median(ppb), mn = ppb.length ? Math.min(...ppb) : null, mx = ppb.length ? Math.max(...ppb) : null;
   $("#hSummary").innerHTML = H.length ? `<b>${R.length}</b> vendite su ${H.length}` +
@@ -615,14 +632,30 @@ function histTable() {
   $("#hTable").innerHTML = !H.length ? `<div class="empty">Ancora nessuna vendita registrata.</div>`
     : !R.length ? `<div class="empty">Nessuna vendita con questi filtri.</div>`
     : `<div class="card" style="padding:6px 10px;overflow-x:auto"><table><thead><tr><th>Chiusa il</th><th>Vino</th><th>Tipologia</th><th class="num">Prezzo finale</th><th class="num">€ a bottiglia</th></tr></thead><tbody>
-      ${R.slice(0, 1000).map(h => `<tr><td>${h.end ? new Date(h.end * 1000).toLocaleDateString("it-IT") : "–"}</td>
+      ${R.slice(0, histShown).map(h => `<tr><td>${h.end ? new Date(h.end * 1000).toLocaleDateString("it-IT") : "–"}</td>
         <td>${h.u ? `<a href="${esc(h.u)}" target="_blank" rel="noopener">${esc(h.t)}</a>` : esc(h.t) + ' <span class="src">(importato)</span>'}${h.mix ? ' <span class="chip warn">misto</span>' : ""}</td>
         <td class="src">${esc((DATA.wine_types || {})[h.ty || ""] || "")}</td>
         <td class="num">${eur(h.bid)}</td><td class="num">${eur(h.ppb)}</td></tr>`).join("")}
-    </tbody></table></div>`;
+    </tbody></table></div>
+    ${R.length > histShown ? `<div style="text-align:center;margin:-4px 0 14px"><button class="btn small" id="hMore">Mostra altre ${Math.min(500, R.length - histShown)} (${R.length - histShown} rimanenti)</button></div>` : ""}`;
+  const more = document.getElementById("hMore");
+  if (more) more.onclick = () => { histShown += 500; histTable(); };
 }
-function renderHistory() {
-  const H = DATA.history, TY = DATA.wine_types || {};
+let HIST = null, HIST_AT = 0;
+async function loadHistory(force) {
+  if (HIST && !force && Date.now() - HIST_AT < 60000) return HIST;
+  try {
+    const r = await fetch("history.json?t=" + Date.now(), { cache: "no-store" });
+    if (r.ok) { HIST = await r.json(); HIST_AT = Date.now(); }
+  } catch (e) {}
+  if (!HIST) HIST = DATA.history || [];
+  return HIST;
+}
+async function renderHistory() {
+  if (!HIST) $("#view").innerHTML = `<p class="hint">Caricamento dello storico…</p>`;
+  await loadHistory();
+  if (tab !== "hist") return;
+  const H = HIST, TY = DATA.wine_types || {};
   const producers = [...new Set(H.map(h => (h.pr || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "it"));
   const types = ["rosso", "bianco", "rosato", "spumante", "dolce", ""].filter(k => H.some(h => (h.ty || "") === k));
   $("#view").innerHTML = `
@@ -671,7 +704,7 @@ function renderHistory() {
                  hpMin: "pMin", hpMax: "pMax", hbasis: "basis", hsort: "sort" };
   Object.entries(bind).forEach(([id, k]) => {
     const el = document.getElementById(id); el.value = hui[k];
-    el.addEventListener(el.tagName === "SELECT" || el.type === "date" ? "change" : "input", e => { hui[k] = e.target.value; histTable(); });
+    el.addEventListener(el.tagName === "SELECT" || el.type === "date" ? "change" : "input", e => { hui[k] = e.target.value; histShown = 500; histTable(); });
   });
   $("#hnoSpirits").checked = hui.noSpirits;
   $("#hnoSpirits").onchange = e => { hui.noSpirits = e.target.checked; histTable(); };
@@ -684,7 +717,7 @@ function renderHistory() {
     if (txt && !/titolo|title|vino/i.test(txt.split("\n")[0])) txt = "titolo;prezzo_finale;data\n" + txt;
     const r = await api("/api/storico-csv", { csv: txt });
     $("#csvRes").textContent = r.error ? "Errore: " + r.error : `✓ ${r.importati} vendite importate${r.scartati ? `, ${r.scartati} righe scartate` : ""}`;
-    if (!r.error) { await reload(); renderHistory(); }
+    if (!r.error) { await reload(); await loadHistory(true); renderHistory(); }
   };
 }
 
@@ -782,7 +815,7 @@ async function reload() {
     if (r.ok) DATA = await r.json();
   } catch (e) {}
   header(); fillGoal();
-  if (tab === "hist") { counts(); if (document.getElementById("hTable")) histTable(); }
+  if (tab === "hist") { counts(); if (document.getElementById("hTable")) { await loadHistory(); histTable(); } }
   else if (tab === "sum") { counts(); renderSummary(); }
   else if (tab === "help") counts(); else render();
 }

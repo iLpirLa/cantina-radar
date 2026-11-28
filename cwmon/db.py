@@ -204,7 +204,7 @@ class DB:
             (since,),
         ).fetchall()
 
-    def sold_history(self, limit: int = 500) -> list[sqlite3.Row]:
+    def sold_history(self, limit: int = 50000) -> list[sqlite3.Row]:
         return self.conn.execute(
             "SELECT * FROM lots WHERE final=1 AND sold=1 AND current_bid>0 ORDER BY end_time DESC LIMIT ?", (limit,)
         ).fetchall()

@@ -311,7 +311,8 @@ class Valuator:
             is_mixed = not lot["parse_ok"]
         offers = self.shop_offers(lot) if not is_mixed else []
         if offers:
-            out["shops"] = [{"shop": o["shop"], "price": o["per_bottle"], "url": o["url"], "name": o["name"]} for o in offers]
+            out["shops"] = [{"shop": o["shop"], "price": o["per_bottle"], "url": o["url"], "name": o["name"],
+                             "at": o.get("fetched_at")} for o in offers]
         m = self.manual_for(lot)
         if m and m.get("score"):
             out["critic_score"] = m["score"]

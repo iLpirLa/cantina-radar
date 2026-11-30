@@ -65,8 +65,9 @@ avvisi:
 dashboard:
   # Cartella in cui viene generata la dashboard web
   cartella: site
-  # Mostra in dashboard solo i lotti che chiudono entro N ore (0 = tutti quelli tracciati e aperti)
-  ore_max: 48
+  # Mostra in dashboard solo i lotti che chiudono entro N ore (0 = tutti quelli tracciati e aperti;
+  # per scegliere dalla dashboard usa il filtro "Chiusura")
+  ore_max: 0
 
 browser:
   # Pagine massime che il pulsante legge a ogni pressione, partendo da quella che stai guardando

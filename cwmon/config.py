@@ -24,7 +24,7 @@ DEFAULTS = {
         "budget_massimo": 0, "escludi_riserva_non_raggiunta": True,
         "ultima_chiamata_minuti": 45, "includi": [], "escludi": [], "punteggio_minimo": 0,
     },
-    "dashboard": {"cartella": "site", "ore_max": 48},
+    "dashboard": {"cartella": "site", "ore_max": 0},
     "browser": {"pagine": 30, "dettagli": 60},
     "vivino": {"attivo": True, "pausa": 4.0, "ricerche": 12},
     "negozi": {"attivo": True, "pausa": 3.0, "ricerche": 12},

@@ -196,6 +196,10 @@ Punteggi da Vivino (community, scala 1–5). Commissione Catawiki 9% + 3 €.</f
       <option value="bid">Offerta più bassa</option>
     </select>
     <select id="type" title="Tipologia"><option value="">Tutte le tipologie</option></select>
+    <select id="close" title="Quando chiude l'asta">
+      <option value="">Qualsiasi chiusura</option><option value="today">Chiude oggi</option>
+      <option value="24">Entro 24 ore</option><option value="48">Entro 48 ore</option><option value="gt48">Oltre 48 ore</option>
+    </select>
     <select id="qty" title="Numero di bottiglie nel lotto">
       <option value="">Tutte le bottiglie</option><option value="1">Bottiglia singola</option><option value="multi">Più bottiglie</option>
     </select>
@@ -223,7 +227,15 @@ const LIVE = location.protocol.startsWith("http") && !location.hostname.endsWith
 const SPIRITS = new Set(["Whisky", "Distillati"]);
 const MANUAL_SHOPS = new Set(["El Corte Inglés", "Decantalo", "Vinatis"]);
 let tab = new URLSearchParams(location.search).get("tab") || "deals";
-const ui = { q: "", sort: "best", noSpirits: true, type: "", yFrom: "", yTo: "", qty: "" };
+const ui = { q: "", sort: "best", noSpirits: true, type: "", yFrom: "", yTo: "", qty: "", close: "" };
+function closeOk(end, mode) {
+  if (!mode) return true;
+  if (!end) return false;
+  const left = end - now();
+  if (mode === "today") { const e = new Date(); e.setHours(23, 59, 59, 999); return end <= e.getTime() / 1000; }
+  if (mode === "gt48") return left > 48 * 3600;
+  return left <= +mode * 3600;
+}
 const qtyOk = (bt, mode) => !mode || (mode === "1" ? (Number(bt) || 0) === 1 : (Number(bt) || 0) > 1);
 
 function left(end) {
@@ -256,6 +268,7 @@ function baseFilter(l) {
   if (ui.noSpirits && SPIRITS.has(l.cat)) return false;
   if (ui.type && (l.ty || "") !== (ui.type === "nd" ? "" : ui.type)) return false;
   if (!qtyOk(l.bt, ui.qty)) return false;
+  if (!closeOk(l.end, ui.close)) return false;
   if (ui.yFrom && (!l.v || l.v < +ui.yFrom)) return false;
   if (ui.yTo && (!l.v || l.v > +ui.yTo)) return false;
   if (ui.q) { const q = ui.q.toLowerCase(); if (!((l.t || "").toLowerCase().includes(q) || String(l.v || "").includes(q))) return false; }
@@ -472,7 +485,8 @@ function renderList(rows, empty, hint, extra) {
   });
   $("#q").value = ui.q; $("#sort").value = ui.sort; $("#noSpirits").checked = ui.noSpirits;
   $("#type").value = ui.type; $("#yFrom").value = ui.yFrom; $("#yTo").value = ui.yTo;
-  $("#qty").value = ui.qty;
+  $("#qty").value = ui.qty; $("#close").value = ui.close;
+  $("#close").onchange = e => { ui.close = e.target.value; refreshList(); };
   $("#qty").onchange = e => { ui.qty = e.target.value; refreshList(); };
   $("#type").onchange = e => { ui.type = e.target.value; refreshList(); };
   $("#yFrom").oninput = e => { ui.yFrom = e.target.value; refreshList(); };

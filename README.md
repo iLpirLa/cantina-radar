@@ -14,7 +14,7 @@ Valuta le aste di vino, Champagne e vini dolci che stai guardando su Catawiki e 
 ## La dashboard
 
 - **Il tuo obiettivo** (in alto): sconto minimo che cerchi, punteggio Vivino minimo, offerta massima, finestra per gli avvisi e **paese di spedizione** (Italia o Spagna), con il costo stimato per lotto e per bottiglia. Quando premi **Salva obiettivo**, valgono sia per la dashboard sia per Telegram.
-- **Filtri**: ricerca libera, **chiusura** (oggi, entro 24 ore, entro 48 ore, oltre 48 ore), **bottiglia singola / più bottiglie** (una magnum da sola conta come singola), **tipologia** (rosso, bianco, rosato, spumante, dolce e fortificato: ricavata dal titolo), **annata** da… a…, ordinamento e "Nascondi distillati".
+- **Filtri**: ricerca libera, **chiusura** (oggi, entro 24 ore, entro 48 ore, oltre 48 ore), **bottiglia singola / più bottiglie** (una magnum da sola conta come singola), **prezzo** min–max sull'"offri al massimo" o sull'offerta attuale, **tipologia** (rosso, bianco, rosato, spumante, dolce e fortificato: ricavata dal titolo), **annata** da… a…, ordinamento e "Nascondi distillati".
 - **🔥 Occasioni**: le aste che rispettano il tuo obiettivo.
 - **📊 Riepilogo**: totali delle aste aperte (lotti, bottiglie, valore delle offerte attuali, valore di mercato stimato, occasioni) e un istogramma orizzontale delle tipologie di vino, per numero di lotti, valore delle offerte o valore di mercato. Clicca una barra per vedere i lotti di quella tipologia.
 - **Tutti i lotti**: ogni lotto letto, con il giudizio (*Affare*, *Interessante*, *Prezzo di mercato*, *Sopra il mercato*).

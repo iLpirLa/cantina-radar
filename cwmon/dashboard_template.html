@@ -43,6 +43,8 @@
   nav.tabs .n{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--panel2);font-size:12px;color:var(--mute)}
   nav.tabs button.on .n{background:var(--wine);color:#fff}
   .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+  .tools .grp{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+  #tplToolsSearch{flex:1 1 100%}
   .tools input[type=search]{flex:1;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
   .tools select{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 10px}
   .toggle{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:14px;cursor:pointer;user-select:none}
@@ -188,13 +190,13 @@ Punteggi da Vivino (community, scala 1–5). Commissione Catawiki 9% + 3 €.</f
 
 <template id="tplTools">
   <div class="tools">
-    <input type="search" id="q" placeholder="Cerca produttore, denominazione, annata…">
+    <span id="tplToolsSearch" class="grp"><input type="search" id="q" placeholder="Cerca produttore, denominazione, annata…">
     <select id="sort">
       <option value="best">Migliore occasione</option>
       <option value="end">Chiude prima</option>
       <option value="rating">Punteggio più alto</option>
       <option value="bid">Offerta più bassa</option>
-    </select>
+    </select></span>
     <select id="type" title="Tipologia"><option value="">Tutte le tipologie</option></select>
     <select id="close" title="Quando chiude l'asta">
       <option value="">Qualsiasi chiusura</option><option value="1">Entro 1 ora</option><option value="today">Chiude oggi</option>
@@ -203,9 +205,15 @@ Punteggi da Vivino (community, scala 1–5). Commissione Catawiki 9% + 3 €.</f
     <select id="qty" title="Numero di bottiglie nel lotto">
       <option value="">Tutte le bottiglie</option><option value="1">Bottiglia singola</option><option value="multi">Più bottiglie</option>
     </select>
-    <span class="meta">Annata</span>
-    <input class="yr" type="number" id="yFrom" placeholder="dal" min="1850" max="2100">
-    <input class="yr" type="number" id="yTo" placeholder="al" min="1850" max="2100">
+    <span class="grp"><span class="meta">Annata</span>
+      <input class="yr" type="number" id="yFrom" placeholder="dal" min="1850" max="2100">
+      <input class="yr" type="number" id="yTo" placeholder="al" min="1850" max="2100"></span>
+    <span class="grp"><span class="meta">Prezzo</span>
+      <select id="pBasis" title="Su quale prezzo applicare il filtro">
+        <option value="mb">offri al massimo</option><option value="bid">offerta attuale</option>
+      </select>
+      <input class="yr" type="number" id="pMin" placeholder="min €" min="0">
+      <input class="yr" type="number" id="pMax" placeholder="max €" min="0"></span>
     <label class="toggle"><input type="checkbox" id="noSpirits" checked> Nascondi distillati</label>
     <span id="askBox" style="display:inline-flex;gap:6px;align-items:center">
       <button class="btn small" id="askTop" title="Claude cerca nei negozi i primi vini di questa lista, nell'ordine e con i filtri che vedi, e salva i prezzi">🤖 Aggiorna prezzi</button>
@@ -227,7 +235,7 @@ const LIVE = location.protocol.startsWith("http") && !location.hostname.endsWith
 const SPIRITS = new Set(["Whisky", "Distillati"]);
 const MANUAL_SHOPS = new Set(["El Corte Inglés", "Decantalo", "Vinatis"]);
 let tab = new URLSearchParams(location.search).get("tab") || "deals";
-const ui = { q: "", sort: "best", noSpirits: true, type: "", yFrom: "", yTo: "", qty: "", close: "" };
+const ui = { q: "", sort: "best", noSpirits: true, type: "", yFrom: "", yTo: "", qty: "", close: "", pBasis: "mb", pMin: "", pMax: "" };
 function closeOk(end, mode) {
   if (!mode) return true;
   if (!end) return false;
@@ -269,6 +277,12 @@ function baseFilter(l) {
   if (ui.type && (l.ty || "") !== (ui.type === "nd" ? "" : ui.type)) return false;
   if (!qtyOk(l.bt, ui.qty)) return false;
   if (!closeOk(l.end, ui.close)) return false;
+  if (ui.pMin || ui.pMax) {
+    const v = ui.pBasis === "bid" ? l.bid : l.mb;   // "offri al massimo" esiste solo per i lotti con valore di mercato
+    if (v == null) return false;
+    if (ui.pMin && v < +ui.pMin) return false;
+    if (ui.pMax && v > +ui.pMax) return false;
+  }
   if (ui.yFrom && (!l.v || l.v < +ui.yFrom)) return false;
   if (ui.yTo && (!l.v || l.v > +ui.yTo)) return false;
   if (ui.q) { const q = ui.q.toLowerCase(); if (!((l.t || "").toLowerCase().includes(q) || String(l.v || "").includes(q))) return false; }
@@ -487,6 +501,10 @@ function renderList(rows, empty, hint, extra) {
   $("#type").value = ui.type; $("#yFrom").value = ui.yFrom; $("#yTo").value = ui.yTo;
   $("#qty").value = ui.qty; $("#close").value = ui.close;
   $("#close").onchange = e => { ui.close = e.target.value; refreshList(); };
+  $("#pBasis").value = ui.pBasis; $("#pMin").value = ui.pMin; $("#pMax").value = ui.pMax;
+  $("#pBasis").onchange = e => { ui.pBasis = e.target.value; refreshList(); };
+  $("#pMin").oninput = e => { ui.pMin = e.target.value; refreshList(); };
+  $("#pMax").oninput = e => { ui.pMax = e.target.value; refreshList(); };
   $("#qty").onchange = e => { ui.qty = e.target.value; refreshList(); };
   $("#type").onchange = e => { ui.type = e.target.value; refreshList(); };
   $("#yFrom").oninput = e => { ui.yFrom = e.target.value; refreshList(); };

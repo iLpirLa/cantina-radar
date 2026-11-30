@@ -196,6 +196,9 @@ Punteggi da Vivino (community, scala 1–5). Commissione Catawiki 9% + 3 €.</f
       <option value="bid">Offerta più bassa</option>
     </select>
     <select id="type" title="Tipologia"><option value="">Tutte le tipologie</option></select>
+    <select id="qty" title="Numero di bottiglie nel lotto">
+      <option value="">Tutte le bottiglie</option><option value="1">Bottiglia singola</option><option value="multi">Più bottiglie</option>
+    </select>
     <span class="meta">Annata</span>
     <input class="yr" type="number" id="yFrom" placeholder="dal" min="1850" max="2100">
     <input class="yr" type="number" id="yTo" placeholder="al" min="1850" max="2100">
@@ -220,7 +223,8 @@ const LIVE = location.protocol.startsWith("http") && !location.hostname.endsWith
 const SPIRITS = new Set(["Whisky", "Distillati"]);
 const MANUAL_SHOPS = new Set(["El Corte Inglés", "Decantalo", "Vinatis"]);
 let tab = new URLSearchParams(location.search).get("tab") || "deals";
-const ui = { q: "", sort: "best", noSpirits: true, type: "", yFrom: "", yTo: "" };
+const ui = { q: "", sort: "best", noSpirits: true, type: "", yFrom: "", yTo: "", qty: "" };
+const qtyOk = (bt, mode) => !mode || (mode === "1" ? (Number(bt) || 0) === 1 : (Number(bt) || 0) > 1);
 
 function left(end) {
   if (!end) return "chiusura sconosciuta";
@@ -251,6 +255,7 @@ function isDeal(l) {
 function baseFilter(l) {
   if (ui.noSpirits && SPIRITS.has(l.cat)) return false;
   if (ui.type && (l.ty || "") !== (ui.type === "nd" ? "" : ui.type)) return false;
+  if (!qtyOk(l.bt, ui.qty)) return false;
   if (ui.yFrom && (!l.v || l.v < +ui.yFrom)) return false;
   if (ui.yTo && (!l.v || l.v > +ui.yTo)) return false;
   if (ui.q) { const q = ui.q.toLowerCase(); if (!((l.t || "").toLowerCase().includes(q) || String(l.v || "").includes(q))) return false; }
@@ -467,6 +472,8 @@ function renderList(rows, empty, hint, extra) {
   });
   $("#q").value = ui.q; $("#sort").value = ui.sort; $("#noSpirits").checked = ui.noSpirits;
   $("#type").value = ui.type; $("#yFrom").value = ui.yFrom; $("#yTo").value = ui.yTo;
+  $("#qty").value = ui.qty;
+  $("#qty").onchange = e => { ui.qty = e.target.value; refreshList(); };
   $("#type").onchange = e => { ui.type = e.target.value; refreshList(); };
   $("#yFrom").oninput = e => { ui.yFrom = e.target.value; refreshList(); };
   $("#yTo").oninput = e => { ui.yTo = e.target.value; refreshList(); };
@@ -596,7 +603,7 @@ function renderSummary() {
   });
 }
 let histShown = 500;
-const hui = { q: "", prod: "", type: "", yFrom: "", yTo: "", dFrom: "", dTo: "", pMin: "", pMax: "", basis: "lot", sort: "recent", noSpirits: true };
+const hui = { q: "", prod: "", type: "", qty: "", yFrom: "", yTo: "", dFrom: "", dTo: "", pMin: "", pMax: "", basis: "lot", sort: "recent", noSpirits: true };
 function histFiltered() {
   const SRC = HIST || [];
   const dFrom = hui.dFrom ? new Date(hui.dFrom + "T00:00:00").getTime() / 1000 : null;
@@ -607,6 +614,7 @@ function histFiltered() {
     if (q && !((h.t || "").toLowerCase().includes(q) || String(h.v || "").includes(q))) return false;
     if (prod && !(h.pr || "").toLowerCase().includes(prod)) return false;
     if (hui.type && (h.ty || "") !== (hui.type === "nd" ? "" : hui.type)) return false;
+    if (!qtyOk(h.bt, hui.qty)) return false;
     if (hui.yFrom && (!h.v || h.v < +hui.yFrom)) return false;
     if (hui.yTo && (!h.v || h.v > +hui.yTo)) return false;
     if (dFrom && (!h.end || h.end < dFrom)) return false;
@@ -666,6 +674,7 @@ async function renderHistory() {
       <input type="search" id="hprod" list="hprodList" placeholder="Produttore" style="max-width:220px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px">
       <datalist id="hprodList">${producers.map(p => `<option value="${esc(p)}">`).join("")}</datalist>
       <select id="htype"><option value="">Tutte le tipologie</option>${types.map(k => `<option value="${k || "nd"}">${esc(TY[k] || k)}</option>`).join("")}</select>
+      <select id="hqty" title="Numero di bottiglie nel lotto"><option value="">Tutte le bottiglie</option><option value="1">Bottiglia singola</option><option value="multi">Più bottiglie</option></select>
       <span class="meta">Annata</span>
       <input class="yr" type="number" id="hyFrom" placeholder="dal" min="1850" max="2100">
       <input class="yr" type="number" id="hyTo" placeholder="al" min="1850" max="2100">
@@ -700,7 +709,7 @@ async function renderHistory() {
       <div class="row2"><input type="file" id="csvFile" accept=".csv,text/csv,text/plain">
       <button class="btn small primary" id="csvGo">Importa</button><span class="saved" id="csvRes"></span></div>` : ""}
     </div>`;
-  const bind = { hq: "q", hprod: "prod", htype: "type", hyFrom: "yFrom", hyTo: "yTo", hdFrom: "dFrom", hdTo: "dTo",
+  const bind = { hq: "q", hprod: "prod", htype: "type", hqty: "qty", hyFrom: "yFrom", hyTo: "yTo", hdFrom: "dFrom", hdTo: "dTo",
                  hpMin: "pMin", hpMax: "pMax", hbasis: "basis", hsort: "sort" };
   Object.entries(bind).forEach(([id, k]) => {
     const el = document.getElementById(id); el.value = hui[k];
@@ -708,7 +717,7 @@ async function renderHistory() {
   });
   $("#hnoSpirits").checked = hui.noSpirits;
   $("#hnoSpirits").onchange = e => { hui.noSpirits = e.target.checked; histTable(); };
-  $("#hreset").onclick = () => { Object.assign(hui, { q: "", prod: "", type: "", yFrom: "", yTo: "", dFrom: "", dTo: "", pMin: "", pMax: "", basis: "lot", sort: "recent" }); renderHistory(); };
+  $("#hreset").onclick = () => { Object.assign(hui, { q: "", prod: "", type: "", qty: "", yFrom: "", yTo: "", dFrom: "", dTo: "", pMin: "", pMax: "", basis: "lot", sort: "recent" }); renderHistory(); };
   histTable();
   if (!LIVE) return;
   $("#csvFile").onchange = async e => { const f = e.target.files[0]; if (f) $("#csv").value = await f.text(); };

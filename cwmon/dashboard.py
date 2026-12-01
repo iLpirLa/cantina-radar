@@ -35,7 +35,7 @@ def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
             "id": r["id"], "t": r["title"], "u": lot_url(r["id"], r["slug"], loc), "img": r["image_url"],
             "cat": CATEGORIES.get(r["category_id"], str(r["category_id"] or "")),
             "v": r["vintage"], "bt": r["bottles"], "eq": r["bottle_eq"], "mix": r["mixed"],
-            "end": r["end_time"], "bid": r["current_bid"],
+            "end": r["end_time"], "bid": r["current_bid"], "ba": r["bid_at"] or r["last_seen"],
             "rs": r["reserve_set"], "rm": r["reserve_met"],
             "elo": r["estimate_low"], "ehi": r["estimate_high"],
             "mv": r["market_per_bottle"], "cpb": r["cost_per_bottle"], "d": r["discount"],
@@ -54,7 +54,7 @@ def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
     for r in db.sold_history():
         history.append({
             "id": r["id"], "t": r["title"], "u": lot_url(r["id"], r["slug"], loc) if r["id"] > 0 else None,
-            "end": r["end_time"], "bid": r["current_bid"], "eq": r["bottle_eq"], "v": r["vintage"],
+            "end": r["end_time"], "bid": r["current_bid"], "ba": r["bid_at"] or r["last_seen"], "eq": r["bottle_eq"], "v": r["vintage"],
             "ppb": round((r["current_bid"] * (1 + fee) + fix) / r["bottle_eq"], 2) if r["bottle_eq"] else None,
             "cat": CATEGORIES.get(r["category_id"], ""),
             "ty": wine_type(r["title"] or "", r["category_id"]), "pr": r["producer"] or "", "bt": r["bottles"],
@@ -62,7 +62,7 @@ def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
         })
     payload = {
         "generated": int(time.time()), "stats": db.stats(), "last_run": db.get("last_run", {}),
-        "settings": {"sconto_minimo": a["sconto_minimo"], "affidabilita_minima": a["affidabilita_minima"],
+        "settings": {"offerta_vecchia_ore": a.get("offerta_vecchia_ore") or 6, "sconto_minimo": a["sconto_minimo"], "affidabilita_minima": a["affidabilita_minima"],
                      "ore_alla_chiusura": a["ore_alla_chiusura"], "punteggio_minimo": a.get("punteggio_minimo") or 0,
                      "budget_massimo": a.get("budget_massimo") or 0, "pausa": bool(a.get("pausa"))},
         "costs": costs, "paesi": PAESI, "wine_types": WINE_TYPES,

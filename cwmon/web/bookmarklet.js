@@ -172,9 +172,10 @@
     Object.keys(seen).forEach(function (id) {
       var end = seen[id];
       if (end && end < now - 7 * 86400) delete seen[id];
-      else if (!out[id] && (!end || end < now + 48 * 3600)) need.push(id);
+      else if (!out[id] && (!end || end > now - 3 * 86400)) need.push(id);  // aperti, o chiusi da poco (per il prezzo finale)
     });
-    var ids = Object.keys(out).concat(need.slice(0, 300));
+    need.sort(function (a, b) { return (seen[a] || 9e12) - (seen[b] || 9e12); });
+    var ids = Object.keys(out).concat(need.slice(0, 1200));
     var live = [], liveStatus = null;
     say("Offerte aggiornate per " + ids.length + " lotti…");
     for (var j = 0; j < ids.length; j += 40) {

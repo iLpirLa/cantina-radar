@@ -593,3 +593,16 @@ def test_agent_save_requires_token(tmp_path):
     assert r["negozio"] == "El Corte Inglés" and r["per_bottiglia"] == 92.5
     with pytest.raises(ValueError):
         save_shop_price_agent(cfg, db, {"t": tok, "lot_id": "LOTTO", "shop": "Decantalo", "price": "90"})
+
+
+def test_stale_bid_not_a_deal(tmp_path):
+    from cwmon import monitor
+    cfg = load_config()
+    cfg["db_path"] = str(tmp_path / "st.db")
+    db = DB(cfg["db_path"])
+    _add_lot(db, 9, "2015 Tenuta San Guido, Sassicaia - Bolgheri - 1 Bottle (0.75L)", bid=120)
+    monitor.score_all(cfg, db)  # riferimento d'esempio 330 €: occasione
+    assert [r["id"] for r in monitor.candidates(cfg, db)] == [9]
+    db.conn.execute("UPDATE lots SET bid_at=? WHERE id=9", (int(time.time()) - 7 * 3600,))
+    db.commit()
+    assert monitor.candidates(cfg, db) == []       # offerta letta 7 ore fa: non è più un'occasione affidabile

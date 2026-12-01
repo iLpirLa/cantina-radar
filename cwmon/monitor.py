@@ -116,9 +116,12 @@ def candidates(cfg: dict, db: DB, within_hours: float | None = None) -> list:
     out = []
     inc = [norm_text(k) for k in a.get("includi") or [] if k]
     exc = [norm_text(k) for k in a.get("escludi") or [] if k]
+    stale = float(a.get("offerta_vecchia_ore") or 6) * 3600
     for r in rows:
         if r["discount"] is None or r["confidence"] is None:
             continue
+        if time.time() - (r["bid_at"] or r["last_seen"] or 0) > stale:
+            continue  # offerta non aggiornata di recente: lo sconto potrebbe non essere più vero
         if r["discount"] < float(a["sconto_minimo"]) or r["confidence"] < float(a["affidabilita_minima"]):
             continue
         if a["budget_massimo"] and (r["current_bid"] or 0) > float(a["budget_massimo"]):

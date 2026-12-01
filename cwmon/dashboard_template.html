@@ -266,9 +266,18 @@ function verdict(l) {
 }
 const confLbl = c => c == null ? "" : c >= 0.8 ? "alta" : c >= 0.55 ? "media" : "bassa";
 const isOpen = l => !l.end || l.end > now();
+const staleSec = () => (S().offerta_vecchia_ore || 6) * 3600;
+const isStale = l => !l.ba || now() - l.ba > staleSec();
+function ago(t) {
+  if (!t) return "mai";
+  const m = Math.floor((now() - t) / 60);
+  if (m < 1) return "ora"; if (m < 60) return `${m} min fa`;
+  const h = Math.floor(m / 60); if (h < 24) return `${h} ${h === 1 ? "ora" : "ore"} fa`;
+  const d = Math.floor(h / 24); return `${d} ${d === 1 ? "giorno" : "giorni"} fa`;
+}
 function isDeal(l) {
   const s = S();
-  return isOpen(l) && l.d != null && l.d >= s.sconto_minimo && (l.c || 0) >= s.affidabilita_minima &&
+  return isOpen(l) && !isStale(l) && l.d != null && l.d >= s.sconto_minimo && (l.c || 0) >= s.affidabilita_minima &&
     (!s.punteggio_minimo || (l.rt || 0) >= s.punteggio_minimo) &&
     (!s.budget_massimo || (l.bid || 0) <= s.budget_massimo) && !(l.rs && l.rm === 0);
 }
@@ -427,7 +436,8 @@ function lotCard(l) {
     <div>
       <h3><a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t)}</a></h3>
       <div class="chips">${chips}</div>
-      <div class="meta"><span class="${soon ? "soon" : ""}">${left(l.end)}</span> · offerta attuale <b>${eur(l.bid)}</b></div>
+      <div class="meta"><span class="${soon ? "soon" : ""}">${left(l.end)}</span> · offerta attuale <b>${eur(l.bid)}</b>
+        <span class="${isStale(l) ? "soon" : "src"}" title="${isStale(l) ? "Offerta non aggiornata di recente: premi il pulsante 🍷 Cantina Radar su Catawiki per aggiornarla. Finché è vecchia il lotto non compare tra le occasioni." : "Momento in cui l'app ha letto l'offerta da Catawiki"}">· letta ${ago(l.ba)}${isStale(l) ? " ⚠" : ""}</span></div>
       ${!SPIRITS.has(l.cat) && !l.mix ? `<div class="src" style="margin-top:6px">Prezzi nei negozi: ${shopLinks(l)}
         <span title="Apri il vino sul sito del negozio e premi il pulsante 🍷 Cantina Radar: il prezzo viene salvato per questo vino">· poi premi 🍷 sul prodotto</span></div>` : ""}
       <div class="actions" style="margin-top:10px"><a class="btn small" href="${esc(l.u)}" target="_blank" rel="noopener">Apri su Catawiki ↗</a>
@@ -452,7 +462,7 @@ let emptyMsg = "";
 let extraRows = null;
 function isMaybe(l) {
   const s = S();
-  return isOpen(l) && !isDeal(l) && l.d != null && l.d >= s.sconto_minimo &&
+  return isOpen(l) && !isStale(l) && !isDeal(l) && l.d != null && l.d >= s.sconto_minimo &&
     (!s.punteggio_minimo || (l.rt || 0) >= s.punteggio_minimo) &&
     (!s.budget_massimo || (l.bid || 0) <= s.budget_massimo);
 }
@@ -846,8 +856,9 @@ function header() {
   const lr = DATA.last_run || {};
   $("#status").textContent = `Ultima lettura da Catawiki: ${lr.quando || "mai"}${lr.lotti != null ? ` (${lr.lotti} lotti)` : ""} · ${DATA.lots.filter(isOpen).length} aste aperte tracciate`;
   if (!LIVE) $("#installBtn").hidden = true;
+  const stale = DATA.lots.filter(l => isOpen(l) && isStale(l)).length;
   const vb = DATA.vivino_blocked_until;
-  $("#banner").innerHTML = vb && vb > now() ? `<div class="banner">Vivino ha limitato le richieste: la ricerca dei punteggi è in pausa fino alle ${new Date(vb * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}. I punteggi già trovati restano visibili.</div>` : "";
+  $("#banner").innerHTML = (stale ? `<div class="banner">⚠ ${stale} aste aperte hanno l'offerta non aggiornata da oltre ${S().offerta_vecchia_ore || 6} ore: premi il pulsante 🍷 Cantina Radar su una pagina di Catawiki per aggiornarle tutte.</div>` : "") + (vb && vb > now() ? `<div class="banner">Vivino ha limitato le richieste: la ricerca dei punteggi è in pausa fino alle ${new Date(vb * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}. I punteggi già trovati restano visibili.</div>` : "");
 }
 async function reload() {
   if (!LIVE) return;

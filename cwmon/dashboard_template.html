@@ -49,6 +49,14 @@
   .tools select{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 10px}
   .toggle{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:14px;cursor:pointer;user-select:none}
   .toggle input{accent-color:var(--wine2);width:16px;height:16px}
+  .heart{position:relative;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;border:1px solid var(--line, #3a2d27);
+    color:var(--mute);font-size:14px;cursor:pointer;user-select:none}
+  .heart input{position:absolute;opacity:0;pointer-events:none}
+  .heart .h{font-size:16px;line-height:1;color:var(--mute)}
+  .heart:has(input:checked){border-color:#e0245e;color:#f3ebe4;background:rgba(224,36,94,.14)}
+  .heart:has(input:checked) .h{color:#e0245e}
+  .heart:has(input:focus-visible){outline:2px solid #e0245e;outline-offset:2px}
+  .fav{color:#e0245e;margin-right:4px}
   .hint{color:var(--mute);font-size:14px;margin:-4px 0 14px}
 
   .lot{display:grid;grid-template-columns:84px 1fr 340px;gap:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
@@ -215,6 +223,8 @@ Punteggi da Vivino (community, scala 1–5). Commissione Catawiki 9% + 3 €.</f
       <input class="yr" type="number" id="pMin" placeholder="min €" min="0">
       <input class="yr" type="number" id="pMax" placeholder="max €" min="0"></span>
     <label class="toggle"><input type="checkbox" id="noSpirits" checked> Nascondi distillati</label>
+    <label class="heart" title="Mostra solo i lotti col cuore su Catawiki (aggiornati a ogni pressione del pulsante)">
+      <input type="checkbox" id="onlyFav"><span class="h" id="favIcon">♡</span> Solo preferiti <span class="meta" id="favN"></span></label>
     <span id="askBox" style="display:inline-flex;gap:6px;align-items:center">
       <button class="btn small" id="askTop" title="Claude cerca nei negozi i primi vini di questa lista, nell'ordine e con i filtri che vedi, e salva i prezzi">🤖 Aggiorna prezzi</button>
       <select id="askN" title="Quanti vini aggiornare">
@@ -235,7 +245,7 @@ const LIVE = location.protocol.startsWith("http") && !location.hostname.endsWith
 const SPIRITS = new Set(["Whisky", "Distillati"]);
 const MANUAL_SHOPS = new Set(["El Corte Inglés", "Decantalo", "Vinatis"]);
 let tab = new URLSearchParams(location.search).get("tab") || "deals";
-const ui = { q: "", sort: "best", noSpirits: true, type: "", yFrom: "", yTo: "", qty: "", close: "", pBasis: "mb", pMin: "", pMax: "" };
+const ui = { q: "", sort: "best", noSpirits: true, onlyFav: false, type: "", yFrom: "", yTo: "", qty: "", close: "", pBasis: "mb", pMin: "", pMax: "" };
 function closeOk(end, mode) {
   if (!mode) return true;
   if (!end) return false;
@@ -282,6 +292,7 @@ function isDeal(l) {
     (!s.budget_massimo || (l.bid || 0) <= s.budget_massimo) && !(l.rs && l.rm === 0);
 }
 function baseFilter(l) {
+  if (ui.onlyFav && !l.fv) return false;
   if (ui.noSpirits && SPIRITS.has(l.cat)) return false;
   if (ui.type && (l.ty || "") !== (ui.type === "nd" ? "" : ui.type)) return false;
   if (!qtyOk(l.bt, ui.qty)) return false;
@@ -434,7 +445,7 @@ function lotCard(l) {
   return `<article class="lot ${isDeal(l) ? "deal" : ""}">
     ${l.img ? `<img src="${esc(l.img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<div class="ph"></div>`}
     <div>
-      <h3><a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t)}</a></h3>
+      <h3>${l.fv ? '<span class="fav" title="Tra i tuoi preferiti su Catawiki">♥</span>' : ""}<a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t)}</a></h3>
       <div class="chips">${chips}</div>
       <div class="meta"><span class="${soon ? "soon" : ""}">${left(l.end)}</span> · offerta attuale <b>${eur(l.bid)}</b>
         <span class="${isStale(l) ? "soon" : "src"}" title="${isStale(l) ? "Offerta non aggiornata di recente: premi il pulsante 🍷 Cantina Radar su Catawiki per aggiornarla. Finché è vecchia il lotto non compare tra le occasioni." : "Momento in cui l'app ha letto l'offerta da Catawiki"}">· letta ${ago(l.ba)}${isStale(l) ? " ⚠" : ""}</span></div>
@@ -478,7 +489,7 @@ function safeCard(l) {
   try { return lotCard(l); }
   catch (e) {
     console.error("Cantina Radar: errore nella scheda", l, e);
-    return `<article class="lot"><div class="ph"></div><div><h3><a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t || "Lotto " + l.id)}</a></h3>
+    return `<article class="lot"><div class="ph"></div><div><h3>${l.fv ? '<span class="fav">♥</span>' : ""}<a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t || "Lotto " + l.id)}</a></h3>
       <div class="meta">Questa scheda non si è potuta mostrare (lotto ${esc(l.id)}: ${esc(e.message)}). Segnalalo a chi ti assiste.</div></div><div></div></article>`;
   }
 }
@@ -522,6 +533,11 @@ function renderList(rows, empty, hint, extra) {
   $("#q").oninput = e => { ui.q = e.target.value; refreshList(); };
   $("#sort").onchange = e => { ui.sort = e.target.value; refreshList(); };
   $("#noSpirits").onchange = e => { ui.noSpirits = e.target.checked; refreshList(); };
+  const nFav = DATA.lots.filter(l => l.fv && isOpen(l)).length;
+  $("#favN").textContent = `(${nFav})`;
+  const favSync = () => { $("#onlyFav").checked = ui.onlyFav; $("#favIcon").textContent = ui.onlyFav ? "♥" : "♡"; };
+  favSync();
+  $("#onlyFav").onchange = e => { ui.onlyFav = e.target.checked; favSync(); refreshList(); };
   $("#askBox").hidden = !LIVE;
   $("#askN").value = String(ui.askN || 5);
   $("#askN").onchange = e => { ui.askN = +e.target.value; };

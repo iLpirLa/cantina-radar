@@ -142,6 +142,48 @@
     return o;
   }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  // ---------- Preferiti (il cuore di Catawiki): risposte lette in modo tollerante al formato
+  function isLotId(x) { var n = +x; return n > 5e7 && n < 1e10 && Math.floor(n) === n; }
+  // quali dei lotti chiesti (asked) risultano tra i preferiti
+  function favsFrom(j, asked) {
+    var hit = {};
+    function flag(o) {
+      for (var k in o) if (/^(is_?)?favou?rited?$|^is_?favou?rite$|^in_?favou?rites$/i.test(k)) return !!o[k];
+      return null;
+    }
+    function walk(v, inList) {
+      if (v == null) return;
+      if (Array.isArray(v)) { v.forEach(function (x) { if (typeof x !== "object" && asked[x]) hit[+x] = 1; else walk(x, true); }); return; }
+      if (typeof v !== "object") return;
+      var id = v.lot_id || v.lotId || (inList ? v.id : null);
+      if (id && asked[id]) { var f = flag(v); if (f !== false) hit[+id] = 1; }
+      for (var k in v) {
+        if (asked[k] && typeof v[k] !== "object") { if (v[k]) hit[+k] = 1; }
+        else if (v[k] && typeof v[k] === "object") walk(v[k], Array.isArray(v[k]));
+      }
+    }
+    walk(j, Array.isArray(j));
+    return Object.keys(hit);
+  }
+  // tutti gli ID di lotto presenti in un elenco di preferiti (per scoprire quelli mai visti dal pulsante)
+  function lotIdsIn(j) {
+    var ids = {};
+    function walk(v, inList) {
+      if (!v || typeof v !== "object") return;
+      if (Array.isArray(v)) { v.forEach(function (x) { if (typeof x !== "object") { if (isLotId(x)) ids[+x] = 1; } else walk(x, true); }); return; }
+      var id = v.lot_id || v.lotId || (inList ? v.id : null);
+      if (isLotId(id)) ids[+id] = 1;
+      for (var k in v) if (v[k] && typeof v[k] === "object" && !/seller|user|categor|auction/i.test(k)) walk(v[k], Array.isArray(v[k]));
+    }
+    walk(j, Array.isArray(j));
+    return Object.keys(ids);
+  }
+  async function getJson(u) {
+    var r = await fetch(u, { credentials: "include", headers: { Accept: "application/json" } });
+    var t = await r.text(), j = null;
+    try { j = JSON.parse(t); } catch (e) {}
+    return { ok: r.ok, status: r.status, json: j, text: t };
+  }
   function loadSeen() { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; } }
   function saveSeen(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
 
@@ -175,6 +217,39 @@
       else if (!out[id] && (!end || end > now - 3 * 86400)) need.push(id);  // aperti, o chiusi da poco (per il prezzo finale)
     });
     need.sort(function (a, b) { return (seen[a] || 9e12) - (seen[b] || 9e12); });
+    // i tuoi preferiti su Catawiki: l'elenco completo, per aggiungere anche quelli mai passati dal pulsante
+    var favSample = [], favList = [];
+    say("Lettura dei tuoi preferiti…");
+    for (var fp = 1; fp <= 10; fp++) {
+      try {
+        var rf = await getJson("/buyer/api/v1/users/me/favorites?per_page=100&page=" + fp + "&locale=" + ((location.pathname.match(/^\/([a-z]{2})\//) || [0, "it"])[1]));
+        if (fp === 1) favSample.push("lista " + rf.status + ": " + rf.text.slice(0, 1500));
+        if (!rf.ok || !rf.json) break;
+        var got = lotIdsIn(rf.json).filter(function (id) { return favList.indexOf(id) < 0; });
+        if (!got.length) break;
+        favList = favList.concat(got);
+      } catch (e) { favSample.push("lista: " + e); break; }
+    }
+    var fresh = favList.filter(function (id) { return !out[id] && !(id in seen); });
+    // titolo e foto dei preferiti mai visti (stessa richiesta che fa la pagina di Catawiki)
+    for (var fj = 0; fj < fresh.length && fj < 200; fj += 20) {
+      try {
+        var rt = await getJson("/buyer/api/v1/lots?ids=" + fresh.slice(fj, fj + 20).join(",") + "&locale=it&sorting=false&maintain_order=true");
+        (function walkT(v) {
+          if (!v || typeof v !== "object") return;
+          if (Array.isArray(v)) { v.forEach(walkT); return; }
+          var id = v.id || v.lot_id;
+          if (isLotId(id) && fresh.indexOf(String(id)) >= 0 && typeof v.title === "string" && !out[id]) {
+            var img = v.thumb_image_url || v.image_url || (v.images && v.images[0] && (v.images[0].url || v.images[0].thumb)) || "";
+            out[id] = { id: +id, slug: (String(v.url || "").match(RE) || [0, 0, ""])[2] || "", title: v.title.trim(),
+                        img: typeof img === "string" ? img : "", text: "" };
+          }
+          for (var k in v) if (v[k] && typeof v[k] === "object") walkT(v[k]);
+        })(rt.json);
+      } catch (e) {}
+    }
+    var favFirst = favList.filter(function (id) { return !out[id] && (id in seen); });
+    need = favFirst.concat(need.filter(function (id) { return favFirst.indexOf(id) < 0; }));
     var ids = Object.keys(out).concat(need.slice(0, 1200));
     var live = [], liveStatus = null;
     say("Offerte aggiornate per " + ids.length + " lotti…");
@@ -198,6 +273,25 @@
     });
     Object.keys(out).forEach(function (id) { if (!(id in seen)) seen[id] = 0; if (withLive[id]) out[id].text = ""; });
     saveSeen(seen);
+
+    // cuori: quali dei lotti controllati sono tra i preferiti (stessa richiesta che fa la pagina)
+    var favorites = [], favChecked = [], favStatus = null;
+    say("Controllo dei preferiti…");
+    for (var q = 0; q < ids.length; q += 40) {
+      var part = ids.slice(q, q + 40), asked = {};
+      part.forEach(function (id) { asked[id] = 1; });
+      try {
+        var rq = await getJson("/buyer/api/v1/users/me/favorites?lot_ids=" + part.join("%2C"));
+        favStatus = rq.status;
+        if (q === 0) favSample.push("controllo " + rq.status + ": " + rq.text.slice(0, 1500));
+        if (!rq.ok || rq.json == null) continue;
+        favorites = favorites.concat(favsFrom(rq.json, asked));
+        favChecked = favChecked.concat(part);
+      } catch (e) { favStatus = String(e); }
+    }
+    // l'elenco completo dei preferiti vale come conferma (e sostituisce il controllo se questo non ha risposto)
+    if (!favChecked.length && favList.length) { favorites = favList.slice(); favChecked = ids.slice(); }
+    else favList.forEach(function (id) { if (favorites.indexOf(id) < 0 && favChecked.indexOf(id) >= 0) favorites.push(id); });
 
     // spedizione e commissione dalla pagina di ogni lotto (una volta per lotto, prima quelli che chiudono presto)
     var det = {}, done = {};
@@ -259,7 +353,8 @@
     try { localStorage.setItem(DKEY, JSON.stringify(done)); } catch (e) {}
     var res = single ? resAll.filter(function (u) { return /\/api\/|graphql/i.test(u); }).slice(0, 60) : [];
     return { lots: Object.values(out), live: live, live_status: liveStatus, url: location.href, details: det,
-             resources: res, ship_template: tpl };
+             resources: res, ship_template: tpl,
+             favorites: favorites, fav_checked: favChecked, fav_status: favStatus, fav_list: favList.length, fav_sample: favSample };
   }
 
   function openApp(data) {

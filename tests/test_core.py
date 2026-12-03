@@ -606,3 +606,15 @@ def test_stale_bid_not_a_deal(tmp_path):
     db.conn.execute("UPDATE lots SET bid_at=? WHERE id=9", (int(time.time()) - 7 * 3600,))
     db.commit()
     assert monitor.candidates(cfg, db) == []       # offerta letta 7 ore fa: non è più un'occasione affidabile
+
+
+def test_favorites_only_checked_lots_change(tmp_path):
+    from cwmon.server import apply_favorites
+    db = DB(str(tmp_path / "f.db"))
+    for i in (1, 2, 3):
+        db.upsert_listing({"id": i, "title": f"2015 Prova {i} - 1 Bottiglia (0,75 L)"})
+    db.conn.execute("UPDATE lots SET favorite=1 WHERE id=3")
+    assert apply_favorites(db, {"favorites": ["1", 99], "fav_checked": ["1", "2"]}) == 1
+    fav = dict(db.conn.execute("SELECT id, favorite FROM lots").fetchall())
+    assert fav == {1: 1, 2: 0, 3: 1}          # il 3 non è stato controllato: resta com'era
+    assert apply_favorites(db, {"favorites": [1]}) is None   # nessun controllo riuscito: non tocca nulla

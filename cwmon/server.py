@@ -97,6 +97,28 @@ def normalize_existing(db: DB) -> int:
     return n
 
 
+def _ids(v) -> set:
+    out = set()
+    for x in v or []:
+        try:
+            out.add(int(x))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def apply_favorites(db: DB, payload: dict):
+    """Cuori di Catawiki: il pulsante chiede al sito quali dei lotti controllati sono tra i tuoi preferiti.
+    Aggiorna solo i lotti effettivamente controllati (gli altri mantengono il valore precedente)."""
+    checked = _ids(payload.get("fav_checked"))
+    if not checked:
+        return None
+    favs = _ids(payload.get("favorites")) & checked
+    rows = [(1 if i in favs else 0, i) for i in checked]
+    db.conn.executemany("UPDATE lots SET favorite=? WHERE id=?", rows)
+    return len(favs)
+
+
 def ingest(cfg: dict, db: DB, payload: dict) -> dict:
     from .monitor import score_all, send_alerts, candidates
     from .dashboard import build
@@ -160,6 +182,7 @@ def ingest(cfg: dict, db: DB, payload: dict) -> dict:
              int(time.time()), 1 if d.get("solo_ritiro") else 0, lot_id))
         if sh or d.get("fee_pct") is not None:
             n_det += 1
+    n_fav = apply_favorites(db, payload)
     db.commit()
     normalize_existing(db)
 
@@ -171,7 +194,8 @@ def ingest(cfg: dict, db: DB, payload: dict) -> dict:
     build(cfg, db)
     res = {"lotti": len(lots), "nuovi": nuovi, "con_offerta": len(live), "occasioni": len(candidates(cfg, db)),
            "avvisi": avvisi, "live_status": payload.get("live_status"),
-           "pagine_lotto": len(payload.get("details") or {}), "costi_letti": n_det}
+           "pagine_lotto": len(payload.get("details") or {}), "costi_letti": n_det,
+           "preferiti": n_fav}
     if cfg.get("vivino", {}).get("attivo", True) and not cfg.get("_no_background"):
         from .vivino import enrich_in_background
         res["vivino"] = enrich_in_background(cfg)

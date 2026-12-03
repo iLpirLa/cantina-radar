@@ -35,7 +35,7 @@ def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
             "id": r["id"], "t": r["title"], "u": lot_url(r["id"], r["slug"], loc), "img": r["image_url"],
             "cat": CATEGORIES.get(r["category_id"], str(r["category_id"] or "")),
             "v": r["vintage"], "bt": r["bottles"], "eq": r["bottle_eq"], "mix": r["mixed"],
-            "end": r["end_time"], "bid": r["current_bid"], "ba": r["bid_at"] or r["last_seen"],
+            "end": r["end_time"], "bid": r["current_bid"], "ba": r["bid_at"] or r["last_seen"], "fv": r["favorite"] or 0,
             "rs": r["reserve_set"], "rm": r["reserve_met"],
             "elo": r["estimate_low"], "ehi": r["estimate_high"],
             "mv": r["market_per_bottle"], "cpb": r["cost_per_bottle"], "d": r["discount"],

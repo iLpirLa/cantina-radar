@@ -248,7 +248,7 @@ def update_settings(cfg: dict, db: DB, data: dict) -> dict:
 
 
 def add_reference(cfg: dict, db: DB, data: dict) -> dict:
-    """Salva il valore di mercato (per bottiglia 0,75 L) che inserisci dalla dashboard per un vino.
+    """Salva il valore di mercato che inserisci dalla dashboard: prezzo di una bottiglia nel formato indicato.
     Ha sempre la precedenza sulle altre fonti e vale anche per le aste future dello stesso vino/annata."""
     import csv
     from .monitor import score_all
@@ -262,14 +262,23 @@ def add_reference(cfg: dict, db: DB, data: dict) -> dict:
         raise ValueError("prezzo non valido") from None
     if not 1 <= price <= 1_000_000:
         raise ValueError("prezzo non valido")
+    try:  # formato della bottiglia a cui si riferisce il prezzo (di base quello del lotto)
+        volume = round(float(str(data.get("formato") or lot["size_l"] or 0.75).replace(",", ".")), 3)
+    except ValueError:
+        raise ValueError("formato non valido") from None
+    if not 0.1 <= volume <= 30:
+        raise ValueError("formato non valido")
     scoped = bool(lot["mixed"]) or not lot["wine_key"]
     key = f"lotto:{lot['id']}" if scoped else lot["wine_key"]   # lotto misto: valore solo per questo lotto
     vintage = None if (scoped or data.get("ogni_annata")) else lot["vintage"]
     name = " ".join(x for x in (lot["producer"], lot["cuvee"], lot["appellation"]) if x).strip() or lot["title"]
     score = str(data.get("punteggio") or "").strip()[:40]
     db.conn.execute(
-        "INSERT OR REPLACE INTO manual_values(wine_key, vintage, wine_name, name, price, score, lot_id, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?)", (key, vintage, lot["wine_name"] or "", name, price, score, lot["id"], int(time.time())))
+        "INSERT OR REPLACE INTO manual_values(wine_key, vintage, wine_name, name, price, score, lot_id, updated_at, volume_l) "
+        "VALUES(?,?,?,?,?,?,?,?,?)", (key, vintage, lot["wine_name"] or "", name, price, score, lot["id"], int(time.time()),
+                                     volume))
+    if scoped:  # per un lotto misto vale un solo valore, nel formato scelto
+        db.conn.execute("DELETE FROM manual_values WHERE wine_key=? AND ROUND(volume_l, 3)!=?", (key, volume))
     db.commit()
     # copia leggibile, solo per consultazione
     try:
@@ -278,14 +287,16 @@ def add_reference(cfg: dict, db: DB, data: dict) -> dict:
         with path.open("a", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
             if new:
-                w.writerow(["data", "vino", "annata", "prezzo_bottiglia", "punteggio", "lotto"])
-            w.writerow([time.strftime("%d/%m/%Y %H:%M"), name, vintage or "tutte", f"{price:g}", score, lot["id"]])
+                w.writerow(["data", "vino", "annata", "prezzo_bottiglia", "punteggio", "lotto", "formato_litri"])
+            w.writerow([time.strftime("%d/%m/%Y %H:%M"), name, vintage or "tutte", f"{price:g}", score, lot["id"], f"{volume:g}"])
     except OSError:
         pass
     score_all(cfg, db)
     build(cfg, db)
     row = db.conn.execute("SELECT discount, market_per_bottle FROM lots WHERE id=?", (lot["id"],)).fetchone()
-    return {"vino": name, "annata": vintage, "prezzo": price, "valore": row["market_per_bottle"], "sconto": row["discount"]}
+    lot_size = float(lot["size_l"] or 0.75)
+    return {"vino": name, "annata": vintage, "prezzo": price, "formato": volume, "valore": row["market_per_bottle"],
+            "sconto": row["discount"], "vale_qui": scoped or abs(volume - lot_size) < 0.02}
 
 
 def remove_reference(cfg: dict, db: DB, data: dict) -> dict:
@@ -295,14 +306,10 @@ def remove_reference(cfg: dict, db: DB, data: dict) -> dict:
     lot = db.conn.execute("SELECT * FROM lots WHERE id=?", (int(data.get("lot_id") or 0),)).fetchone()
     if not lot:
         raise ValueError("lotto non trovato")
-    keys = [(f"lotto:{lot['id']}", None)]
-    if not lot["mixed"]:
-        keys += [(lot["wine_key"], lot["vintage"]), (lot["wine_key"], None)]
-    n = 0
-    for k, v in keys:
-        n += db.conn.execute("DELETE FROM manual_values WHERE wine_key=? AND vintage IS ?", (k, v)).rowcount
-    if not n:  # valore trovato per somiglianza del nome: rimuovi quello legato al lotto d'origine
-        n = db.conn.execute("DELETE FROM manual_values WHERE lot_id=?", (lot["id"],)).rowcount
+    from .valuation import Valuator
+    rows = db.conn.execute("SELECT rowid AS rid, * FROM manual_values").fetchall()
+    m = Valuator([], [], {}, float(cfg["valutazione"]["match_minimo"]), manual=rows).manual_for(lot)
+    n = db.conn.execute("DELETE FROM manual_values WHERE rowid=?", (m["rid"],)).rowcount if m else 0
     db.commit()
     score_all(cfg, db)
     build(cfg, db)

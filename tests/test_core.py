@@ -98,7 +98,7 @@ def test_cost_and_max_bid_roundtrip():
 def _lot(**kw):
     p = parse_title(kw.pop("title"))
     base = {"id": kw.pop("id", 1), "wine_key": p.wine_key, "wine_name": p.wine_name, "vintage": p.vintage, "nv": int(p.nv),
-            "bottle_eq": p.bottle_eq, "bottles": p.bottles, "parse_ok": int(p.ok), "estimate_low": None,
+            "bottle_eq": p.bottle_eq, "size_l": p.size_l, "bottles": p.bottles, "parse_ok": int(p.ok), "estimate_low": None,
             "estimate_high": None, "current_bid": 0}
     base.update(kw)
     return base
@@ -552,7 +552,7 @@ def test_shop_price_is_primary_source():
     v = Valuator([], [], COSTS, shops=shop)
     s = v.score(lot, 0.25)
     assert s["market_per_bottle"] == 420.0 and "negozi (Vinalium)" in s["value_source"] and s["confidence"] >= 0.85
-    assert s["shops"][0]["price"] == 420.0
+    assert s["shops"][0]["price"] == 840.0 and s["shops"][0]["vol"] == 1.5   # prezzo reale della magnum
     mixed = _lot(title="Domaine A ; Domaine B - Rhône - 4 Bottles (0.75L)", mixed=1)
     assert v._from_shops(mixed) is None
 
@@ -618,3 +618,39 @@ def test_favorites_only_checked_lots_change(tmp_path):
     fav = dict(db.conn.execute("SELECT id, favorite FROM lots").fetchall())
     assert fav == {1: 1, 2: 0, 3: 1}          # il 3 non è stato controllato: resta com'era
     assert apply_favorites(db, {"favorites": [1]}) is None   # nessun controllo riuscito: non tocca nulla
+
+
+def test_prices_only_from_same_format():
+    mag = _lot(title="2021 Tenuta San Guido - Sassicaia - Bolgheri - 1 Magnum (1,5 L)", id=5, mixed=0, current_bid=500)
+    bt = _lot(title="2021 Tenuta San Guido - Sassicaia - Bolgheri - 1 Bottiglia (0,75 L)", id=6, mixed=0, current_bid=200)
+    shop075 = {"shop": "vinalium", "wine_key": bt["wine_key"], "vintage": 2021, "wine_name": bt["wine_name"],
+               "name": "SASSICAIA 2021", "price": 300.0, "volume_l": 0.75, "url": "u"}
+    v = Valuator([], [], COSTS, shops=[shop075])
+    assert v.market_value(mag) is None                      # niente prezzo da 0,75 L per una magnum
+    assert v.market_value(bt)["value"] == 300.0
+    # valore inserito a mano: vale solo per il formato indicato, e il prezzo è quello della magnum intera
+    man = [{"wine_key": mag["wine_key"], "vintage": 2021, "wine_name": mag["wine_name"], "price": 900.0,
+            "volume_l": 1.5, "lot_id": 5, "score": ""}]
+    v = Valuator([], [], COSTS, manual=man, shops=[shop075])
+    assert v.market_value(mag)["value"] == 450.0           # 900 € a magnum = 450 € per 0,75 L equivalente
+    assert v.market_value(bt)["value"] == 300.0             # la bottiglia usa il negozio, non il valore della magnum
+    # valori vecchi senza formato = bottiglia da 0,75 L: non si applicano alla magnum
+    old = [dict(man[0], price=86.0, volume_l=None)]
+    assert Valuator([], [], COSTS, manual=old).market_value(mag) is None
+
+
+def test_manual_value_format_saved(tmp_path):
+    from cwmon.server import add_reference, remove_reference
+    cfg = load_config(); cfg["_no_background"] = True
+    cfg["db_path"] = str(tmp_path / "m.db"); cfg["dashboard"]["cartella"] = str(tmp_path / "site")
+    db = DB(cfg["db_path"])
+    db.upsert_listing({"id": 7, "title": "2013 Louis Roederer - Champagne Rosé - 1 Magnum (1.5L)", **{
+        k: getattr(parse_title("2013 Louis Roederer - Champagne Rosé - 1 Magnum (1.5L)"), k) for k in
+        ("wine_key", "wine_name", "vintage", "bottles", "bottle_eq", "size_l")}, "parse_ok": 1, "mixed": 0})
+    r = add_reference(cfg, db, {"lot_id": 7, "prezzo": "192"})          # di base: formato del lotto
+    assert r["formato"] == 1.5 and r["vale_qui"] and r["valore"] == 96.0
+    r = add_reference(cfg, db, {"lot_id": 7, "prezzo": "86", "formato": "0.75"})   # prezzo da 0,75 L: salvato a parte
+    assert not r["vale_qui"] and r["valore"] == 96.0
+    assert db.conn.execute("SELECT COUNT(*) FROM manual_values").fetchone()[0] == 2
+    assert remove_reference(cfg, db, {"lot_id": 7})["rimossi"] == 1     # toglie solo quello della magnum
+    assert db.conn.execute("SELECT volume_l FROM manual_values").fetchone()[0] == 0.75

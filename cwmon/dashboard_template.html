@@ -93,6 +93,8 @@
   .refform{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px;margin-top:4px}
   .refform input[type=number]{width:96px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
   .refform input[type=text]{width:110px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+  .refform select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit}
+  .refform input[name=prezzo]{width:120px}
   .refform label{color:var(--mute);font-size:13px;display:flex;gap:4px;align-items:center}
   .refform .src{flex-basis:100%}
   details summary{list-style:none} details summary::-webkit-details-marker{display:none}
@@ -324,7 +326,7 @@ function agentPrompt(lots) {
   const base = location.origin, tok = DATA.agent_token;
   const wines = lots.map((l, i) => {
     const q = shopQuery(l) + (l.v ? " " + l.v : "");
-    return `${i + 1}. «${l.t}» — annata ${l.v || "non indicata"}. Testo da cercare: "${q}"
+    return `${i + 1}. «${l.t}» — annata ${l.v || "non indicata"} — formato ${litri(sizeOf(l))}${sameSize(sizeOf(l), 0.75) ? "" : " (" + unitName(sizeOf(l)) + ")"}. Testo da cercare: "${q}${sameSize(sizeOf(l), 1.5) ? " magnum" : ""}"
    Indirizzo per salvare un prezzo di questo vino:
    ${base}/salva-prezzo.html?t=${tok}&lot=${l.id}&shop=NEGOZIO&price=PREZZO&vol=LITRI&url=URL_PRODOTTO&name=NOME_PRODOTTO`;
   }).join("\n");
@@ -334,7 +336,7 @@ ${wines}
 
 Per ogni vino, cerca il prodotto su questi tre negozi, uno alla volta: El Corte Inglés (elcorteingles.es), Decantalo (decantalo.com), Vinatis (vinatis.es). Puoi usare la ricerca del sito oppure Google con "site:elcorteingles.es <testo da cercare>".
 Regole:
-- Vale solo lo stesso vino (stessa cantina e stessa etichetta) e la stessa annata. Se l'annata non c'è o è diversa, non salvare nulla per quel negozio.
+- Vale solo lo stesso vino (stessa cantina e stessa etichetta), la stessa annata e lo stesso formato indicato per il vino (una magnum va confrontata solo con magnum, non con la bottiglia da 0,75 L). Se annata o formato non ci sono o sono diversi, non salvare nulla per quel negozio.
 - Leggi il prezzo in euro mostrato sulla pagina del prodotto e il formato della bottiglia in litri (75 cl = 0.75, magnum 150 cl = 1.5).
 - Non aggiungere nulla al carrello, non acquistare, non accedere ad account.
 - Per ogni prezzo trovato apri nel browser l'indirizzo di salvataggio di quel vino (indicato sopra), sostituendo:
@@ -355,7 +357,7 @@ function shopQuery(l) {
   return String([l.pr, l.cu || l.ap].filter(Boolean).join(" ") || l.t || "").replace(/"/g, "").trim();
 }
 function shopLinks(l) {
-  const q = shopQuery(l), v = l.v ? " " + l.v : "";
+  const q = shopQuery(l), v = (l.v ? " " + l.v : "") + (sameSize(sizeOf(l), 1.5) ? " magnum" : "");
   const g = site => `https://www.google.com/search?q=${encodeURIComponent(`site:${site} ${q}${v}`)}`;
   return [
     ["El Corte Inglés", g("elcorteingles.es")],
@@ -375,18 +377,39 @@ function googleUrl(l) {
   let q = [l.pr, l.cu, l.ap].filter(Boolean).join(" ");
   if (!q) q = String(l.t || "").split(/\s+[-–]\s+/).filter(x => !/\(\s*[\d.,]+\s*(cl|ml|lt|litri|litro|l)\s*\)/i.test(x)).join(" ");
   if (l.v && !q.includes(String(l.v))) q += " " + l.v;
+  if (sameSize(sizeOf(l), 1.5)) q += " magnum";
   return "https://www.google.com/search?q=" + encodeURIComponent(q.replace(/"/g, "").trim() + " prezzo");
 }
+// formato della bottiglia: i prezzi si confrontano sempre nello stesso formato
+const FORMATS = [[0.375, "0,375 L (mezza)"], [0.5, "0,5 L"], [0.75, "0,75 L"], [1.5, "1,5 L (magnum)"], [3, "3 L (doppia magnum)"], [6, "6 L"]];
+const sizeOf = l => Number(l.sz) || 0.75;
+const sameSize = (a, b) => Math.abs((Number(a) || 0.75) - (Number(b) || 0.75)) < 0.02;
+function unitName(sz, plural) {
+  sz = Number(sz) || 0.75;
+  if (sameSize(sz, 0.75)) return plural ? "bottiglie" : "bottiglia";
+  if (sameSize(sz, 1.5)) return "magnum";
+  if (sameSize(sz, 0.375)) return plural ? "mezze bottiglie" : "mezza bottiglia";
+  if (sameSize(sz, 3)) return plural ? "doppie magnum" : "doppia magnum";
+  return (plural ? "bottiglie da " : "bottiglia da ") + String(sz).replace(".", ",") + " L";
+}
+const litri = sz => String(Number(sz) || 0.75).replace(".", ",") + " L";
+// il lotto è fatto di bottiglie tutte dello stesso formato (diverso da 0,75 L)?
+const ownFormat = l => !l.mix && l.sz && !sameSize(l.sz, 0.75) && l.bt && l.eq && Math.abs(l.bt * l.sz / 0.75 - l.eq) < 0.05;
 function refForm(l) {
   if (!LIVE) return `<div class="src">Cerca il prezzo: ${searchLinks(l)}</div>`;
   const mine = /^tuo valore/.test(l.src || "");
   return `${mine ? `<button class="btn small" data-remove="${l.id}" title="Cancella il valore inserito da te: torneranno a valere le altre fonti">Rimuovi il mio valore</button>` : ""}
   <form class="refform" data-id="${l.id}">
-    <input type="number" name="prezzo" min="1" step="1" placeholder="€ / bott." required>
+    <input type="number" name="prezzo" min="1" step="1" placeholder="€ a bottiglia" required title="Prezzo di una bottiglia nel formato scelto accanto">
+    <select name="formato" title="Formato della bottiglia a cui si riferisce il prezzo. Il valore si applica solo ai lotti di questo formato.">
+      ${(FORMATS.some(([v]) => sameSize(v, sizeOf(l))) ? FORMATS : FORMATS.concat([[sizeOf(l), litri(sizeOf(l))]]))
+        .map(([v, t]) => `<option value="${v}" ${sameSize(v, sizeOf(l)) ? "selected" : ""}>${t}</option>`).join("")}
+    </select>
     <input type="text" name="punteggio" placeholder="es. JS 95" title="Punteggio della critica (facoltativo)">
     <button class="btn small primary">Salva</button>
     ${l.mix ? `<span class="src">Lotto misto: il valore medio a bottiglia che inserisci vale solo per questo lotto.</span>`
             : `<label><input type="checkbox" name="ogni"> vale per tutte le annate</label>`}
+    ${l.mix ? "" : `<span class="src">Il prezzo vale solo per i lotti dello stesso formato: per questo lotto inserisci il prezzo di una ${unitName(sizeOf(l))} (${litri(sizeOf(l))}).</span>`}
     <span class="src">Cerca il prezzo: ${searchLinks(l)}</span>
   </form>`;
 }
@@ -407,19 +430,26 @@ function costCalc(l) {
       : `<div class="r" title="Costo non ancora letto da Catawiki: vedi 'Come funziona'. Stima modificabile nel riquadro 'Il tuo obiettivo'"><span><span class="op">+</span>Spedizione <i>stimata</i> (${esc(paese)}${bt > 1 ? `, ${bt} bott.` : ""}) ⚠</span><span>${e2(ship)}</span></div>`,
     `<div class="r tot"><span><span class="op">=</span>Totale da pagare</span><span>${e2(Math.round(tot))}</span></div>`,
   ];
-  if (eq) rows.push(`<div class="r pb"><span><span class="op">÷</span>${eq === 1 ? "1 bottiglia" : String(eq).replace(".", ",") + " bottiglie"} da 0,75 L</span><span>${eur(tot / eq)} a bottiglia</span></div>`);
-  if (l.mv != null) rows.push(`<div class="r mv"><span><span class="op"></span>Valore di mercato</span><span>${eur(l.mv)} a bottiglia</span></div>`);
+  if (ownFormat(l)) {  // es. magnum: costo e valore per magnum, confrontati con prezzi di magnum
+    const f = sizeOf(l) / 0.75, u = unitName(l.sz);
+    rows.push(`<div class="r pb"><span><span class="op">÷</span>${bt} ${unitName(l.sz, bt > 1)} (${litri(l.sz)})</span><span>${eur(tot / bt)} a ${u}</span></div>`);
+    if (l.mv != null) rows.push(`<div class="r mv" title="Prezzi dello stesso formato (${litri(l.sz)})"><span><span class="op"></span>Valore di mercato</span><span>${eur(l.mv * f)} a ${u}</span></div>`);
+  } else {
+    if (eq) rows.push(`<div class="r pb"><span><span class="op">÷</span>${eq === 1 ? "1 bottiglia" : String(eq).replace(".", ",") + " bottiglie"} da 0,75 L</span><span>${eur(tot / eq)} a bottiglia</span></div>`);
+    if (l.mv != null) rows.push(`<div class="r mv"><span><span class="op"></span>Valore di mercato</span><span>${eur(l.mv)} a bottiglia</span></div>`);
+  }
   return `<div class="calc">${rows.join("")}</div>`;
 }
 function lotCard(l) {
   const v = verdict(l), soon = l.end && l.end - now() < 3600;
   const chips = [
     l.v ? `<span class="chip">${l.v}</span>` : "",
-    l.bt ? `<span class="chip">${l.bt} ${l.bt === 1 ? "bottiglia" : "bottiglie"}${l.eq && l.eq !== l.bt ? ` (= ${String(l.eq).replace(".", ",")} da 0,75 L)` : ""}</span>` : "",
+    l.bt ? (ownFormat(l) ? `<span class="chip" title="Equivale a ${String(l.eq).replace(".", ",")} bottiglie da 0,75 L">${l.bt} ${unitName(l.sz, l.bt > 1)} (${litri(l.sz)})</span>`
+      : `<span class="chip">${l.bt} ${l.bt === 1 ? "bottiglia" : "bottiglie"}${l.eq && l.eq !== l.bt ? ` (= ${String(l.eq).replace(".", ",")} da 0,75 L)` : ""}</span>`) : "",
     l.ty ? `<span class="chip">${esc((DATA.wine_types || {})[l.ty] || l.ty)}</span>` : (l.cat && SPIRITS.has(l.cat) ? `<span class="chip">${esc(l.cat)}</span>` : ""),
     l.rt ? `<a class="chip star" href="${esc(l.ru || vivinoSearchUrl(l))}" target="_blank" rel="noopener" title="Valutazione media degli utenti Vivino: apri la scheda">★ ${Number(l.rt).toFixed(1).replace(".", ",")} Vivino${l.rc ? ` · ${Number(l.rc).toLocaleString("it-IT")} voti` : ""} ↗</a>`
       : (l.pr && !SPIRITS.has(l.cat)) ? `<a class="chip" href="${esc(vivinoSearchUrl(l, !l.mix))}" target="_blank" rel="noopener" title="Punteggio non ancora disponibile: cerca il vino su Vivino">Vivino ↗</a>` : "",
-    ...(l.sh || []).map(o => `<a class="chip" style="color:#9fd3b4;border-color:#2f5a43" href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.name)}">🛒 ${esc(/^[a-z]/.test(o.shop) ? o.shop.charAt(0).toUpperCase() + o.shop.slice(1) : o.shop)} ${eur(o.price)}/bott. ↗</a>`),
+    ...(l.sh || []).map(o => `<a class="chip" style="color:#9fd3b4;border-color:#2f5a43" href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.name)}">🛒 ${esc(/^[a-z]/.test(o.shop) ? o.shop.charAt(0).toUpperCase() + o.shop.slice(1) : o.shop)} ${eur(o.price)}/${o.vol && !sameSize(o.vol, 0.75) ? unitName(o.vol) : "bott."} ↗</a>`),
     l.cs ? `<span class="chip critic" title="Punteggio della critica inserito da te">✎ ${esc(l.cs)}</span>` : "",
     l.mix ? `<span class="chip warn">lotto misto</span>` : "",
     l.po ? `<span class="chip warn" title="Il venditore non spedisce: il lotto va ritirato di persona">solo ritiro</span>` : "",
@@ -430,7 +460,7 @@ function lotCard(l) {
     right = `<div class="vhead"><span class="lbl m">Valore di mercato sconosciuto</span></div>
       ${costCalc(l)}
       <div class="explain">${l.mix ? "Lotto con vini diversi: non esiste un valore di mercato unico. Se vuoi, inserisci tu un valore medio a bottiglia per questo lotto."
-        : "Quanto vale una bottiglia di questo vino? Inseriscilo e l'app calcola subito lo sconto, anche per le aste future."}</div>
+        : `Quanto vale una ${unitName(sizeOf(l))}${sameSize(sizeOf(l), 0.75) ? "" : " (" + litri(sizeOf(l)) + ")"} di questo vino? Inseriscilo e l'app calcola subito lo sconto, anche per le aste future.`}</div>
       ${refForm(l)}`;
   } else {
     const mbOk = l.mb != null && l.mb > (l.bid || 0);
@@ -793,7 +823,7 @@ function renderHelp() {
     <dt>Sconto (es. −38%)</dt><dd>Quanto risparmieresti rispetto al valore di mercato se vincessi all'offerta attuale, già al netto di commissione e spedizione. <b>+12%</b> significa che pagheresti il 12% in più del suo valore.</dd>
     <dt>Affare, Interessante…</dt><dd><b>Affare</b>: sconto pari o superiore al tuo obiettivo. <b>Interessante</b>: almeno metà del tuo obiettivo. <b>Prezzo di mercato</b>: più o meno quanto vale. <b>Sopra il mercato</b>: costa più di quanto vale.</dd>
     <dt>Costo a bottiglia</dt><dd>Offerta + commissione Catawiki (tariffa pubblicata: 9% + 3 €) + spedizione, diviso per le bottiglie da 0,75 L (una magnum conta come 2). La spedizione viene letta da Catawiki (segno ✓). Catawiki la carica con una richiesta separata: per insegnare al pulsante a leggerla, apri una volta la pagina di un lotto, scorri fino alla sezione della spedizione e premi il pulsante lì. Finché non è letta, si usa la stima verso il paese scelto (segno ⚠) (${eur(DATA.costs.spedizione_lotto)} a lotto + ${eur(DATA.costs.spedizione_extra_bottiglia)} per ogni bottiglia in più, modificabile nel riquadro "Il tuo obiettivo"), diviso per le bottiglie da 0,75 L. Una magnum conta come 2.</dd>
-    <dt>Valore di mercato</dt><dd>Quanto vale una bottiglia. Se lo inserisci tu (con "Correggi il valore" o nella scheda Da valutare) vale sempre il tuo, per quel vino e quell'annata, anche nelle aste future. Altrimenti l'app usa come riferimento primario i <b>prezzi dei negozi online</b> (🛒, stessa annata, riportati alla bottiglia da 0,75 L), poi lo storico delle aste Catawiki chiuse e il prezzo Vivino. Vinalium viene letto in automatico; El Corte Inglés, Decantalo e Vinatis non consentono la lettura automatica: sotto ogni lotto trovi i collegamenti per cercarli con un clic e salvare il prezzo con "Correggi il valore".</dd>
+    <dt>Valore di mercato</dt><dd>Quanto vale una bottiglia. Se lo inserisci tu (con "Correggi il valore" o nella scheda Da valutare) vale sempre il tuo, per quel vino, quell'annata e quel formato (0,75 L, magnum…), anche nelle aste future. Altrimenti l'app usa come riferimento primario i <b>prezzi dei negozi online</b> (🛒, stessa annata e <b>stesso formato</b>: una magnum si confronta solo con prezzi di magnum), poi lo storico delle aste Catawiki chiuse e il prezzo Vivino. Vinalium viene letto in automatico; El Corte Inglés, Decantalo e Vinatis non consentono la lettura automatica: sotto ogni lotto trovi i collegamenti per cercarli con un clic e salvare il prezzo con "Correggi il valore".</dd>
     <dt>Affidabilità</dt><dd>Quanto è solida la stima del valore. <b>Alta</b> se viene da un tuo prezzo o da più vendite simili, <b>bassa</b> se si basa su un solo dato indiretto. Le occasioni richiedono almeno un'affidabilità media.</dd>
     <dt>Offri al massimo</dt><dd>L'offerta oltre la quale lo sconto scende sotto il tuo obiettivo. È il numero da tenere a mente quando rilanci negli ultimi minuti.</dd>
     <dt>★ Vivino</dt><dd>Valutazione media degli utenti Vivino (scala 1–5) e numero di voti. Sopra 4,0 è un vino molto apprezzato, sopra 4,3 eccellente. Clicca il punteggio per aprire la scheda su Vivino.</dd>
@@ -838,11 +868,12 @@ function bindForms() {
     e.preventDefault();
     const fd = new FormData(f), btn = f.querySelector("button");
     btn.disabled = true; btn.textContent = "…";
-    const r = await api("/api/reference", { lot_id: +f.dataset.id, prezzo: fd.get("prezzo"), punteggio: fd.get("punteggio"), ogni_annata: !!fd.get("ogni") });
+    const r = await api("/api/reference", { lot_id: +f.dataset.id, prezzo: fd.get("prezzo"), formato: fd.get("formato"), punteggio: fd.get("punteggio"), ogni_annata: !!fd.get("ogni") });
     if (r.error) { alert("Errore: " + r.error); btn.disabled = false; btn.textContent = "Salva"; return; }
     await reload();
-    toast(`✓ Valore salvato: ${eur(r.prezzo)} a bottiglia per ${r.vino}${r.annata ? " " + r.annata : " (tutte le annate)"}` +
-          (r.sconto != null ? ` · sconto attuale ${pct(r.sconto)}` : ""));
+    toast(`✓ Valore salvato: ${eur(r.prezzo)} a ${unitName(r.formato)} (${litri(r.formato)}) per ${r.vino}${r.annata ? " " + r.annata : " (tutte le annate)"}` +
+          (r.vale_qui ? (r.sconto != null ? ` · sconto attuale ${pct(r.sconto)}` : "")
+                      : ` · vale per i lotti da ${litri(r.formato)}, non per questo`));
   });
 }
 function fillGoal() {

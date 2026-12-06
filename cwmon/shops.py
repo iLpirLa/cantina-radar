@@ -97,7 +97,9 @@ class Vinalium(Shop):
                     vol = v / 100 if v > 10 else v  # "75" (cl) -> 0.75 L ; "1.5" (L) -> 1.5
             name = re.sub(r"<[^>]+>", "", p.get("name") or "")
             if vol is None:
-                vol = 1.5 if re.search(r"magnum|150\s?cl|1[.,]5\s?l", name, re.I) else 0.75
+                vol = (3.0 if re.search(r"jeroboam|doble magnum|double magnum|300\s?cl|\b3\s?l\b", name, re.I)
+                       else 1.5 if re.search(r"magnum|150\s?cl|1[.,]5\s?l", name, re.I)
+                       else 0.375 if re.search(r"37[.,]5\s?cl|375\s?ml|media botella|demi", name, re.I) else 0.75)
             out.append({"name": name, "vintage": vint, "volume_l": vol, "price": price,
                         "url": p.get("permalink") or "", "in_stock": bool(p.get("is_in_stock", True))})
         return out
@@ -107,10 +109,14 @@ SHOPS: list[Shop] = [Vinalium()]
 
 
 def best_offer(lot, offers: list[dict], min_sim: float = 80) -> dict | None:
-    """Prodotto del negozio che corrisponde al lotto: stesso vino (nome simile) e stessa annata."""
+    """Prodotto del negozio che corrisponde al lotto: stesso vino (nome simile), stessa annata e stesso formato."""
+    from .valuation import lot_size, same_size
     name = lot["wine_name"] or ""
+    size = lot_size(lot)
     best, best_s = None, 0.0
     for o in offers:
+        if not same_size(o["volume_l"], size):
+            continue  # formato diverso (es. bottiglia da 0,75 L per un lotto di magnum)
         if lot["vintage"] and o["vintage"] and o["vintage"] != lot["vintage"]:
             continue
         if lot["vintage"] and not o["vintage"]:
@@ -128,7 +134,12 @@ def _query(lot) -> str:
     q = " ".join(b for b in bits if b)
     # i negozi cercano meglio senza "Château", "Domaine"…
     toks = [t for t in norm_text(q).split() if t not in ("chateau", "domaine", "tenuta", "bodegas", "weingut", "maison")]
-    return " ".join(toks[:5])
+    q = " ".join(toks[:5])
+    from .valuation import lot_size
+    size = lot_size(lot)
+    if abs(size - 1.5) < 0.02:
+        q += " magnum"
+    return q
 
 
 def enrich(cfg: dict, db, limit: int | None = None) -> int:
@@ -155,13 +166,16 @@ def enrich(cfg: dict, db, limit: int | None = None) -> int:
             if n >= limit:
                 break
             q = _query(lot)
-            k = (lot["wine_key"], lot["vintage"])
+            from .valuation import lot_size
+            size = round(lot_size(lot), 3)
+            k = (lot["wine_key"], lot["vintage"], size)
             if not q or k in searched:
                 continue
             searched.add(k)
             cached = db.conn.execute(
-                "SELECT fetched_at FROM shop_prices WHERE shop=? AND wine_key=? AND vintage IS ?",
-                (shop.key, lot["wine_key"], lot["vintage"])).fetchone()
+                "SELECT fetched_at FROM shop_prices WHERE shop=? AND wine_key=? AND vintage IS ? "
+                "AND ROUND(COALESCE(volume_l, 0.75), 3)=?",
+                (shop.key, lot["wine_key"], lot["vintage"], size)).fetchone()
             if cached and now - cached[0] < CACHE_DAYS * 86400:
                 continue
             try:
@@ -178,7 +192,7 @@ def enrich(cfg: dict, db, limit: int | None = None) -> int:
                 "INSERT OR REPLACE INTO shop_prices(shop, wine_key, vintage, wine_name, query, name, price, volume_l, "
                 "url, in_stock, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 (shop.key, lot["wine_key"], lot["vintage"], lot["wine_name"] or "", q,
-                 o["name"] if o else None, o["price"] if o else None, o["volume_l"] if o else None,
+                 o["name"] if o else None, o["price"] if o else None, o["volume_l"] if o else size,
                  o["url"] if o else None, int(o["in_stock"]) if o else None, now))
             db.commit()
             n += 1

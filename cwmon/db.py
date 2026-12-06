@@ -81,9 +81,9 @@ CREATE TABLE IF NOT EXISTS manual_values (
     price      REAL,
     score      TEXT,
     lot_id     INTEGER,
-    updated_at INTEGER
+    updated_at INTEGER,
+    volume_l   REAL              -- formato della bottiglia a cui si riferisce il prezzo (0.75, 1.5…)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_manual ON manual_values(wine_key, COALESCE(vintage, -1));
 
 CREATE TABLE IF NOT EXISTS shop_prices (
     shop       TEXT,
@@ -98,7 +98,6 @@ CREATE TABLE IF NOT EXISTS shop_prices (
     in_stock   INTEGER,
     fetched_at INTEGER
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_shop ON shop_prices(shop, wine_key, COALESCE(vintage, 0));
 
 CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,
@@ -131,6 +130,18 @@ class DB:
                           ("pickup_only", "INTEGER"), ("shops_json", "TEXT"), ("bid_at", "INTEGER"), ("favorite", "INTEGER")):
             if name not in cols:
                 self.conn.execute(f"ALTER TABLE lots ADD COLUMN {name} {typ}")
+        # prezzi legati al formato: lo stesso vino può avere un prezzo da 0,75 L e uno da magnum
+        mcols = {r[1] for r in self.conn.execute("PRAGMA table_info(manual_values)")}
+        if "volume_l" not in mcols:
+            self.conn.execute("ALTER TABLE manual_values ADD COLUMN volume_l REAL")
+        # i valori inseriti prima erano sempre "per bottiglia da 0,75 L"
+        self.conn.execute("UPDATE manual_values SET volume_l=0.75 WHERE volume_l IS NULL")
+        self.conn.execute("DROP INDEX IF EXISTS idx_manual")
+        self.conn.execute("DROP INDEX IF EXISTS idx_shop")
+        self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_manual_fmt ON manual_values"
+                          "(wine_key, COALESCE(vintage, -1), ROUND(COALESCE(volume_l, 0.75), 3))")
+        self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_fmt ON shop_prices"
+                          "(shop, wine_key, COALESCE(vintage, 0), ROUND(COALESCE(volume_l, 0.75), 3))")
         self.conn.commit()
 
     # ---------- kv ----------

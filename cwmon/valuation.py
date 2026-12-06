@@ -1,5 +1,7 @@
 """Stima del valore di mercato per bottiglia (0,75 L) e calcolo della convenienza.
 
+Ogni prezzo vale solo per lo stesso formato del lotto (una magnum si confronta con prezzi di magnum).
+
 Fonti gratuite, in ordine di affidabilità:
   1. riferimenti.csv          – prezzi che inserisci tu (Wine-Searcher, Vivino, enoteche...)
   2. storico stessa annata    – prezzi finali delle aste Catawiki chiuse e registrate dall'app
@@ -70,6 +72,19 @@ def similarity(a: str, b: str) -> float:
     return float(fuzz.token_set_ratio(a, b))
 
 
+def lot_size(lot) -> float:
+    """Formato della bottiglia del lotto in litri (0,75 se non indicato)."""
+    try:
+        v = lot["size_l"]
+    except (IndexError, KeyError):
+        v = None
+    return float(v) if v else 0.75
+
+
+def same_size(a, b) -> bool:
+    return abs(float(a or 0.75) - float(b or 0.75)) < 0.02
+
+
 def lot_cost(bid: float, bottle_eq: float, bottles: int, costs: dict) -> tuple[float, float]:
     """Ritorna (costo totale, costo per bottiglia equivalente)."""
     bid = max(float(bid or 0), 1.0)
@@ -96,8 +111,11 @@ class Valuator:
         self.vivino = vivino or {}
         self._viv_named = [v for v in self.vivino.values() if v.get("wine_name") and v.get("rating")]
         self.manual = [dict(m) for m in (manual or [])]
-        self._manual_key = {(m["wine_key"], m["vintage"]): m for m in self.manual}
-        self._manual_lot = {m["lot_id"]: m for m in self.manual if m.get("lot_id")}
+        for m in self.manual:
+            m["volume_l"] = m.get("volume_l") or 0.75
+        # valori per vino/annata/formato: un prezzo da 0,75 L non vale per una magnum e viceversa
+        self._manual_key = {(m["wine_key"], m["vintage"], round(m["volume_l"], 3)): m for m in self.manual}
+        self._manual_scoped = {m["wine_key"]: m for m in self.manual if str(m["wine_key"]).startswith("lotto:")}
         self.costs = costs
         self.match_min = match_min
         # storico: per ogni vendita, prezzo pagato per bottiglia (commissione inclusa)
@@ -106,7 +124,7 @@ class Valuator:
             per_bottle = (r["current_bid"] * (1 + costs["commissione_pct"]) + costs["commissione_fissa"]) / r["bottle_eq"]
             self.history.append({
                 "id": r["id"], "key": r["wine_key"], "name": r["wine_name"] or "", "vintage": r["vintage"],
-                "nv": r["nv"], "per_bottle": per_bottle,
+                "nv": r["nv"], "per_bottle": per_bottle, "size": lot_size(r),
             })
         self._by_key: dict[str, list[dict]] = {}
         self._by_vintage: dict[int, list[dict]] = {}
@@ -128,13 +146,13 @@ class Valuator:
             mixed = bool(lot["mixed"])
         except (IndexError, KeyError):
             mixed = False
+        scoped = self._manual_scoped.get(f"lotto:{lot['id']}")
         if mixed:
             # lotto misto: nessun valore di riferimento esatto; vale solo un valore inserito per questo lotto
-            m = self._manual_key.get((f"lotto:{lot['id']}", None))
-            return m
-        m = (self._manual_key.get((lot["wine_key"], lot["vintage"])) or self._manual_key.get((lot["wine_key"], None))
-             or (self._manual_lot.get(lot["id"]) if not str((self._manual_lot.get(lot["id"]) or {}).get("wine_key", "")).startswith("lotto:") else None)
-             or self._manual_key.get((f"lotto:{lot['id']}", None)))
+            return scoped
+        size = round(lot_size(lot), 3)
+        m = (self._manual_key.get((lot["wine_key"], lot["vintage"], size))
+             or self._manual_key.get((lot["wine_key"], None, size)) or scoped)
         if m:
             return m
         best, best_s = None, 0.0
@@ -142,6 +160,8 @@ class Valuator:
             if str(c["wine_key"]).startswith("lotto:"):
                 continue  # valori legati a un singolo lotto (es. misto) non si propagano
             if c["vintage"] is not None and c["vintage"] != lot["vintage"]:
+                continue
+            if not same_size(c["volume_l"], size):
                 continue
             s = similarity(lot["wine_name"], c["wine_name"] or "")
             if s >= max(self.match_min, 92) and s > best_s:
@@ -160,6 +180,8 @@ class Valuator:
         return best
 
     def _from_vivino(self, lot) -> dict | None:
+        if not same_size(lot_size(lot), 0.75):
+            return None  # il prezzo Vivino è della bottiglia da 0,75 L: non vale per altri formati
         v = self.vivino_for(lot)
         if not v or not v.get("price") or v.get("currency") != "EUR":
             return None
@@ -175,8 +197,11 @@ class Valuator:
             for x in self.shops:
                 if x["vintage"] == lot["vintage"] and similarity(lot["wine_name"] or "", x["wine_name"] or "") >= 92:
                     offers.append(x)
+        size = lot_size(lot)
         best = {}
-        for x in offers:  # un'offerta per negozio
+        for x in offers:  # un'offerta per negozio, solo nello stesso formato del lotto
+            if not same_size(x["volume_l"], size):
+                continue
             per_bottle = x["price"] / max(0.1, (x["volume_l"] or 0.75) / 0.75)
             if x["shop"] not in best or per_bottle < best[x["shop"]]["per_bottle"]:
                 best[x["shop"]] = dict(x, per_bottle=round(per_bottle, 2))
@@ -197,6 +222,8 @@ class Valuator:
         return {"value": statistics.median(vals), "conf": 0.85, "src": f"negozi ({names})", "n": len(vals)}
 
     def _from_refs(self, lot) -> dict | None:
+        if not same_size(lot_size(lot), 0.75):
+            return None  # riferimenti.csv contiene prezzi della bottiglia da 0,75 L
         best, best_s = None, 0.0
         for ref in self.refs:
             if ref.vintage is not None and ref.vintage != lot["vintage"]:
@@ -223,9 +250,10 @@ class Valuator:
             cands = cands + [h for h in pool if h["id"] not in seen
                              and similarity(lot["wine_name"], h["name"]) >= self.match_min]
         out = []
+        size = lot_size(lot)
         for h in cands:
-            if h["id"] == lot["id"]:
-                continue
+            if h["id"] == lot["id"] or not same_size(h["size"], size):
+                continue  # solo aste chiuse dello stesso formato
             if same_vintage:
                 if lot["vintage"] and h["vintage"] == lot["vintage"]:
                     out.append(h["per_bottle"])
@@ -263,7 +291,8 @@ class Valuator:
         m = self.manual_for(lot)
         if m:  # il tuo valore ha sempre la precedenza: niente medie con altre fonti
             scoped = str(m["wine_key"]).startswith("lotto:")
-            return {"value": float(m["price"]), "conf": 0.95,
+            # il prezzo è di una bottiglia del formato indicato: riportalo alla bottiglia equivalente da 0,75 L
+            return {"value": float(m["price"]) / (float(m.get("volume_l") or 0.75) / 0.75), "conf": 0.95,
                     "src": "tuo valore" + (" (solo questo lotto)" if scoped else
                                            "" if m["vintage"] is not None else " (tutte le annate)")}
         if not lot["parse_ok"]:
@@ -311,8 +340,8 @@ class Valuator:
             is_mixed = not lot["parse_ok"]
         offers = self.shop_offers(lot) if not is_mixed else []
         if offers:
-            out["shops"] = [{"shop": o["shop"], "price": o["per_bottle"], "url": o["url"], "name": o["name"],
-                             "at": o.get("fetched_at")} for o in offers]
+            out["shops"] = [{"shop": o["shop"], "price": o["price"], "vol": o["volume_l"] or 0.75, "url": o["url"],
+                             "name": o["name"], "at": o.get("fetched_at")} for o in offers]
         m = self.manual_for(lot)
         if m and m.get("score"):
             out["critic_score"] = m["score"]

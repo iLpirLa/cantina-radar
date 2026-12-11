@@ -317,7 +317,7 @@ def remove_reference(cfg: dict, db: DB, data: dict) -> dict:
 
 
 SHOP_NAMES = {"elcorteingles.es": "El Corte Inglés", "decantalo.com": "Decantalo", "vinatis.es": "Vinatis",
-              "vinatis.com": "Vinatis", "vinalium.com": "Vinalium", "tannico.it": "Tannico", "vino.com": "Vino.com",
+              "vinatis.com": "Vinatis", "vinalium.com": "Vinalium", "enosearcher.it": "Enosearcher", "tannico.it": "Tannico", "vino.com": "Vino.com",
               "bodeboda.com": "Bodeboda", "vinoseleccion.com": "Vinoselección", "uvinum.es": "Uvinum",
               "lavinia.es": "Lavinia", "vinissimus.com": "Vinissimus"}
 
@@ -397,7 +397,7 @@ def save_shop_price_agent(cfg: dict, db: DB, data: dict) -> dict:
     if host and "." not in host:  # nome del negozio invece del dominio
         key = re.sub(r"[^a-z]", "", host.lower().replace("é", "e"))
         host = {"elcorteingles": "elcorteingles.es", "decantalo": "decantalo.com", "vinatis": "vinatis.es",
-                "vinalium": "vinalium.com"}.get(key, host)
+                "vinalium": "vinalium.com", "enosearcher": "enosearcher.it"}.get(key, host)
     if not str(data.get("lot_id") or "").isdigit():
         raise ValueError("numero del lotto mancante nell'indirizzo")
     return save_shop_price(cfg, db, dict(data, host=host))

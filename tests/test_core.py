@@ -654,3 +654,40 @@ def test_manual_value_format_saved(tmp_path):
     assert db.conn.execute("SELECT COUNT(*) FROM manual_values").fetchone()[0] == 2
     assert remove_reference(cfg, db, {"lot_id": 7})["rimossi"] == 1     # toglie solo quello della magnum
     assert db.conn.execute("SELECT volume_l FROM manual_values").fetchone()[0] == 0.75
+
+
+def test_enosearcher_parsing_and_format():
+    from cwmon.shops import parse_enosearcher_search, parse_enosearcher_product, best_offer, _is_js_gate
+    fx = Path(__file__).parent / "fixtures"
+    offers = parse_enosearcher_search((fx / "enosearcher_search.html").read_text())
+    assert [(o["volume_l"], o["price"], o["vintage"]) for o in offers] == [(3.0, 2499.95, 2019), (0.75, 169.23, 2019), (1.5, 890.0, 2019)]
+    assert offers[1]["url"].endswith("/bottiglia/tenuta-san-guido-bolgheri-doc-sassicaia-2019/") and offers[1]["offers"] == 16
+    mag = _lot(title="2019 Tenuta San Guido - Sassicaia - Bolgheri - 1 Magnum (1,5 L)", mixed=0)
+    bt = _lot(title="2019 Tenuta San Guido - Sassicaia - Bolgheri - 1 Bottiglia (0,75 L)", mixed=0)
+    assert best_offer(mag, offers)["price"] == 890.0          # la magnum prende il prezzo della magnum
+    assert best_offer(bt, offers)["price"] == 169.23
+    info = parse_enosearcher_product((fx / "enosearcher_product.html").read_text())
+    assert info == {"avg": 417.0, "low": 169.23, "n": 35, "volume_l": 0.75}
+    gate = "<html><body>Please enable Javascript<h1>Aggiornamento rapido in corso...</h1></body></html>"
+    assert _is_js_gate(gate) and not _is_js_gate((fx / "enosearcher_search.html").read_text())
+
+
+def test_enosearcher_blocked_by_js_gate_stops(tmp_path, monkeypatch):
+    import cwmon.shops as sh
+    cfg = load_config(); db = DB(str(tmp_path / "g.db"))
+    t = "2019 Tenuta San Guido - Sassicaia - Bolgheri - 1 Bottiglia (0,75 L)"
+    p = parse_title(t)
+    db.upsert_listing({"id": 1, "title": t, **{k: getattr(p, k) for k in ("wine_key", "wine_name", "vintage", "bottles",
+                       "bottle_eq", "size_l", "producer", "cuvee", "appellation")}, "parse_ok": 1, "mixed": 0})
+    db.conn.execute("UPDATE lots SET end_time=?, final=0", (int(time.time()) + 3600,))
+
+    class R:
+        status_code = 200
+        text = "<html>Please enable Javascript - Aggiornamento rapido in corso</html>"
+        def raise_for_status(self): pass
+    monkeypatch.setattr(sh, "robots_allows", lambda u: True)
+    monkeypatch.setattr(sh.requests.Session, "get", lambda self, url, **k: R())
+    monkeypatch.setattr(sh, "SHOPS", [sh.Enosearcher()])
+    monkeypatch.setattr(sh.time, "sleep", lambda s: None)
+    assert sh.enrich(cfg, db) == 0
+    assert db.get("negozio_bloccato_enosearcher")           # pausa di 12 ore: nessun tentativo di aggirare il blocco

@@ -70,6 +70,8 @@ def build(cfg: dict, db: DB, out_dir: str | Path | None = None) -> Path:
         "lots": lots,
         "history": [],              # lo storico completo sta in history.json (caricato dalla scheda Storico)
         "hist_count": len(history),
+        "shops_blocked": [sh.label for sh in __import__("cwmon.shops", fromlist=["SHOPS"]).SHOPS
+                          if (db.get(f"negozio_bloccato_{sh.key}") or 0) + 12 * 3600 > time.time()],
         "vivino_blocked_until": ((db.get("vivino_bloccato") or 0) + 12 * 3600)
                                 if (db.get("vivino_bloccato") or 0) + 12 * 3600 > time.time() else 0,
     }

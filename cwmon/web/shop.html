@@ -35,7 +35,7 @@ function detectVolume(s) {
   s = String(s || "");
   if (/\bjeroboam\b|\b3\s*l\b|\b300\s*cl\b/i.test(s)) return 3;
   if (/\bmagnum\b|\b1[.,]5\s*l\b|\b150\s*cl\b/i.test(s)) return 1.5;
-  if (/\b(37[.,]5|375)\s*(cl|ml)\b|\bmedia botella\b|\bhalf\b/i.test(s)) return 0.375;
+  if (/\b(37[.,]5|375)\s*(cl|ml)\b|\bmedia botella\b|\bmezza bottiglia\b|\bhalf\b/i.test(s)) return 0.375;
   if (/\b50\s*cl\b|\b500\s*ml\b/i.test(s)) return 0.5;
   return 0.75;
 }
@@ -48,7 +48,7 @@ const detectVintage = s => { const m = String(s || "").match(/\b(19[4-9]\d|20[0-
   history.replaceState(null, "", location.pathname);
   const ctx = await (await fetch("/api/shop-context")).json();
   const all = (p.name || "") + " " + (p.text || "");
-  const vol = detectVolume(all), vin = detectVintage(p.name) || detectVintage(p.text);
+  const vol = p.volume > 0 ? +p.volume : detectVolume(all), vin = detectVintage(p.name) || detectVintage(p.text);
   let chosen = ctx.target && !ctx.target.mixed ? ctx.target.id : null;
   const ranked = ctx.lots.filter(l => !l.mixed).map(l => ({ ...l, s: sim(p.name, l.title) + (vin && l.vintage === vin ? 0.3 : 0) }))
     .sort((a, b) => b.s - a.s);

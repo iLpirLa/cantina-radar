@@ -29,6 +29,22 @@
       }
       if (o["@graph"]) walk(o["@graph"]);
     }
+    // Enosearcher (confronto prezzi): prezzo medio tra le offerte del formato della pagina
+    if (/enosearcher\./.test(location.hostname)) {
+      var et = document.body.innerText.replace(/\s+/g, " ");
+      var num = function (x) { x = String(x || "").replace(/\s/g, ""); return parseFloat(/,/.test(x) ? x.replace(/\./g, "").replace(",", ".") : /^\d{1,3}(\.\d{3})+$/.test(x) ? x.replace(/\./g, "") : x); };
+      var avg = et.match(/prezzo medio (?:è|e') (?:di )?(?:€\s*)?([\d.,]+)/i), low = et.match(/il prezzo attuale di .{1,200}? è (?:€\s*)?([\d.,]+)\s*€/i);
+      var nOff = et.match(/Tra tutte le (\d+) offerte/i), fm = et.match(/Formato\s+([\d.,]+)\s*Lt/i);
+      var h = document.querySelector("h1");
+      prod.name = (h ? h.textContent : document.title).replace(/\s+/g, " ").trim() + (avg && nOff ? " - prezzo medio su " + nOff[1] + " offerte" : "");
+      prod.price = avg ? num(avg[1]) : low ? num(low[1]) : null;
+      prod.currency = "EUR";
+      if (fm) prod.volume = parseFloat(fm[1].replace(",", "."));
+      prod.text = (h ? h.textContent : "") + (fm ? " Formato " + fm[1] + " L" : "");
+      var ue = ORIGIN + "/shop.html#" + encodeURIComponent(JSON.stringify(prod));
+      if (!window.open(ue, "_blank")) location.href = ue;
+      return;
+    }
     document.querySelectorAll('script[type="application/ld+json"]').forEach(function (sc) { try { walk(JSON.parse(sc.textContent)); } catch (e) {} });
     function meta(sel) { var m = document.querySelector(sel); return m ? (m.getAttribute("content") || m.textContent || "").trim() : ""; }
     if (!prod.name) prod.name = meta('meta[property="og:title"]') || (document.querySelector("h1") || {}).textContent || document.title;

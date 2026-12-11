@@ -3,6 +3,10 @@
 Lettura automatica solo dove il sito la consente:
   - Vinalium (vinalium.com): ricerca pubblica WooCommerce (/wp-json/wc/store/v1/products), con
     prezzo, annata ("Añada") e formato ("Volumen") per ogni prodotto. Il robots.txt non la vieta.
+  - Enosearcher (enosearcher.it): motore di confronto prezzi italiano. Il robots.txt consente la ricerca;
+    per ogni vino si prende il "prezzo medio" tra le offerte online dello stesso formato e annata. Se il
+    sito risponde con la sua pagina di controllo JavaScript (accesso solo da browser), l'app si ferma e
+    rispetta il blocco: in quel caso si usa il collegamento nella dashboard o "🤖 Aggiorna prezzo di mercato".
 Non letti in automatico (il robots.txt vieta la ricerca ai programmi, o il sito blocca le richieste):
   - El Corte Inglés, Decantalo, Vinatis -> nella dashboard ci sono i collegamenti per cercarli a mano.
 
@@ -56,8 +60,15 @@ class Shop:
     key = ""
     label = ""
 
+    def query(self, lot) -> str:
+        return _query(lot)
+
     def search(self, s: requests.Session, query: str) -> list[dict]:
         raise NotImplementedError
+
+    def refine(self, s: requests.Session, offer: dict) -> dict:
+        """Eventuale lettura aggiuntiva sul prodotto scelto (di base nessuna)."""
+        return offer
 
 
 class Vinalium(Shop):
@@ -105,7 +116,131 @@ class Vinalium(Shop):
         return out
 
 
-SHOPS: list[Shop] = [Vinalium()]
+def _num_it(t: str) -> float | None:
+    """'2.499,95' -> 2499.95 ; '890' -> 890.0"""
+    t = (t or "").strip().replace("€", "").replace(" ", "")
+    if not re.fullmatch(r"[\d.,]+", t or "x"):
+        return None
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(\.\d{3})+", t):
+        t = t.replace(".", "")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def enosearcher_volume(text: str) -> float | None:
+    """Formato da testi come 'magnum 1,5 litri', '0,75 litri', 'Formato 0,75 Lt standard'."""
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:litri|litro|lt\b|l\b)", text or "", re.I)
+    if m:
+        return round(float(m.group(1).replace(",", ".")), 3)
+    t = (text or "").lower()
+    if "jeroboam" in t or "jèroboam" in t or "doppio magnum" in t:
+        return 3.0
+    if "magnum" in t:
+        return 1.5
+    if "mezza bottiglia" in t:
+        return 0.375
+    return None
+
+
+def _is_js_gate(html: str) -> bool:
+    return ("product-card-fm" not in html and "product-prices-fm" not in html
+            and bool(re.search(r"enable javascript|aggiornamento rapido", html, re.I)))
+
+
+def parse_enosearcher_search(html: str, base: str = "https://www.enosearcher.it") -> list[dict]:
+    """Risultati di ricerca: una scheda per vino/annata/formato, con prezzo più basso e numero di offerte."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    out = []
+    for c in soup.select(".product-card-fm"):
+        a = c.select_one("h3 a[href]")
+        if not a:
+            continue
+        title = re.sub(r"^\s*Prezzi di\s+", "", a.get("title") or a.get_text(" "), flags=re.I).strip()
+        vol = enosearcher_volume(title) or 0.75
+        vm = re.search(r"\b(19[4-9]\d|20[0-4]\d)\b", title)
+        price = None
+        for prop in ("lowPrice", "price"):
+            e = c.select_one(f'[itemprop="{prop}"]')
+            if e:
+                price = _num_it(e.get("content") or e.get_text()) if not re.fullmatch(r"[\d.]+", (e.get("content") or "")) \
+                    else float(e.get("content"))
+                if price:
+                    break
+        if not price or price <= 0:
+            continue  # "Non disponibile"
+        cnt = c.select_one('[itemprop="offerCount"]')
+        name = re.sub(r"\b(19[4-9]\d|20[0-4]\d)\b.*$", "", title).strip() or title
+        out.append({"name": name, "vintage": int(vm.group(1)) if vm else None, "volume_l": vol, "price": price,
+                    "url": urllib.parse.urljoin(base, a["href"]), "in_stock": True,
+                    "offers": int((cnt.get("content") or cnt.get_text() or "0").strip() or 0) if cnt else 1})
+    return out
+
+
+def parse_enosearcher_product(html: str) -> dict:
+    """Pagina prodotto: prezzo medio e più basso tra le offerte del formato del prodotto."""
+    from bs4 import BeautifulSoup
+    text = BeautifulSoup(html, "html.parser").get_text(" ")
+    text = re.sub(r"\s+", " ", text)
+    res = {}
+    m = re.search(r"prezzo medio (?:è|e') (?:di )?(?:€\s*)?([\d.,]+)\s*€?", text, re.I)
+    if m:
+        res["avg"] = _num_it(m.group(1))
+    m = re.search(r"il prezzo attuale di .{1,200}? è (?:€\s*)?([\d.,]+)\s*€", text, re.I)
+    if m:
+        res["low"] = _num_it(m.group(1))
+    m = re.search(r"Tra tutte le (\d+) offerte", text, re.I)
+    if m:
+        res["n"] = int(m.group(1))
+    m = re.search(r"Formato\s+([\d.,]+\s*Lt)", text, re.I)
+    if m:
+        res["volume_l"] = enosearcher_volume(m.group(1))
+    return res
+
+
+class Enosearcher(Shop):
+    key = "enosearcher"
+    label = "Enosearcher"
+    BASE = "https://www.enosearcher.it"
+
+    def query(self, lot) -> str:
+        q = _query(lot)
+        return f"{q} {lot['vintage']}" if q and lot["vintage"] else q
+
+    def _get(self, s, url):
+        if not robots_allows(url):
+            raise PermissionError("robots.txt")
+        r = s.get(url, timeout=25, headers={"Accept": "text/html", "Accept-Language": "it-IT,it;q=0.9"})
+        if r.status_code in (401, 403, 429, 503):
+            raise PermissionError(f"HTTP {r.status_code}")
+        r.raise_for_status()
+        if _is_js_gate(r.text):
+            raise PermissionError("pagina di controllo JavaScript: accesso consentito solo dal browser")
+        return r.text
+
+    def search(self, s, query):
+        url = f"{self.BASE}/catalogue/search/?{urllib.parse.urlencode({'search': query})}"
+        return parse_enosearcher_search(self._get(s, url), self.BASE)
+
+    def refine(self, s, offer):
+        """Prezzo medio delle offerte dello stesso formato (più rappresentativo del solo prezzo più basso)."""
+        try:
+            info = parse_enosearcher_product(self._get(s, offer["url"]))
+        except (requests.RequestException, PermissionError):
+            return offer
+        if info.get("volume_l") and abs(info["volume_l"] - offer["volume_l"]) > 0.02:
+            return offer
+        avg = info.get("avg")
+        if avg and (offer["price"] * 0.8) <= avg <= offer["price"] * 4:
+            return dict(offer, price=avg, name=f"{offer['name']} (prezzo medio su {info.get('n') or offer.get('offers')} offerte)")
+        return offer
+
+
+SHOPS: list[Shop] = [Vinalium(), Enosearcher()]
 
 
 def best_offer(lot, offers: list[dict], min_sim: float = 80) -> dict | None:
@@ -165,7 +300,7 @@ def enrich(cfg: dict, db, limit: int | None = None) -> int:
         for lot in rows:
             if n >= limit:
                 break
-            q = _query(lot)
+            q = shop.query(lot)
             from .valuation import lot_size
             size = round(lot_size(lot), 3)
             k = (lot["wine_key"], lot["vintage"], size)
@@ -188,6 +323,9 @@ def enrich(cfg: dict, db, limit: int | None = None) -> int:
                 log.warning("%s non raggiungibile: %s", shop.label, e)
                 break
             o = best_offer(lot, offers)
+            if o:
+                time.sleep(pause)
+                o = shop.refine(s, o)
             db.conn.execute(
                 "INSERT OR REPLACE INTO shop_prices(shop, wine_key, vintage, wine_name, query, name, price, volume_l, "
                 "url, in_stock, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",

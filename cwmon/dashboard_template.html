@@ -245,7 +245,7 @@ const pct = v => v == null ? "–" : (v > 0 ? "−" : v < 0 ? "+" : "") + Math.a
 const now = () => Date.now() / 1000;
 const LIVE = location.protocol.startsWith("http") && !location.hostname.endsWith("github.io");
 const SPIRITS = new Set(["Whisky", "Distillati"]);
-const MANUAL_SHOPS = new Set(["El Corte Inglés", "Decantalo", "Vinatis"]);
+const MANUAL_SHOPS = new Set(["El Corte Inglés", "Decantalo", "Vinatis", "Enosearcher"]);
 let tab = new URLSearchParams(location.search).get("tab") || "deals";
 const ui = { q: "", sort: "best", noSpirits: true, onlyFav: false, type: "", yFrom: "", yTo: "", qty: "", close: "", pBasis: "mb", pMin: "", pMax: "" };
 function closeOk(end, mode) {
@@ -334,13 +334,14 @@ function agentPrompt(lots) {
 
 ${wines}
 
-Per ogni vino, cerca il prodotto su questi tre negozi, uno alla volta: El Corte Inglés (elcorteingles.es), Decantalo (decantalo.com), Vinatis (vinatis.es). Puoi usare la ricerca del sito oppure Google con "site:elcorteingles.es <testo da cercare>".
+Per ogni vino, cerca il prodotto su questi quattro siti, uno alla volta: El Corte Inglés (elcorteingles.es), Decantalo (decantalo.com), Vinatis (vinatis.es) ed Enosearcher (enosearcher.it, confronto prezzi italiano). Puoi usare la ricerca del sito oppure Google con "site:elcorteingles.es <testo da cercare>".
+Su Enosearcher cerca con https://www.enosearcher.it/catalogue/search/?search=<testo da cercare> e apri la scheda del vino con la stessa annata e lo stesso formato (il formato è scritto nel titolo, es. "magnum 1,5 litri"). Nella pagina del vino, nel paragrafo "Prezzo di …", usa il prezzo medio ("il prezzo medio è … €"); se manca, il prezzo più basso indicato. Come NOME_PRODOTTO indica anche il numero di offerte (es. "Sassicaia 2019 - prezzo medio su 35 offerte").
 Regole:
 - Vale solo lo stesso vino (stessa cantina e stessa etichetta), la stessa annata e lo stesso formato indicato per il vino (una magnum va confrontata solo con magnum, non con la bottiglia da 0,75 L). Se annata o formato non ci sono o sono diversi, non salvare nulla per quel negozio.
 - Leggi il prezzo in euro mostrato sulla pagina del prodotto e il formato della bottiglia in litri (75 cl = 0.75, magnum 150 cl = 1.5).
 - Non aggiungere nulla al carrello, non acquistare, non accedere ad account.
 - Per ogni prezzo trovato apri nel browser l'indirizzo di salvataggio di quel vino (indicato sopra), sostituendo:
-  NEGOZIO = Decantalo, Vinatis oppure ElCorteIngles · PREZZO = prezzo con il punto decimale (es. 89.50) ·
+  NEGOZIO = Decantalo, Vinatis, ElCorteIngles oppure Enosearcher · PREZZO = prezzo con il punto decimale (es. 89.50) ·
   LITRI = formato in litri (es. 0.75) · URL_PRODOTTO = indirizzo della pagina del prodotto, codificato per URL ·
   NOME_PRODOTTO = nome del prodotto, codificato per URL.
   La pagina deve rispondere "PREZZO SALVATO". Se risponde "ERRORE", dimmi il messaggio.
@@ -364,6 +365,7 @@ function shopLinks(l) {
     ["Decantalo", g("decantalo.com")],
     ["Vinatis", g("vinatis.es")],
     ["Vinalium", `https://www.vinalium.com/?s=${encodeURIComponent(q)}&post_type=product`],
+    ["Enosearcher", `https://www.enosearcher.it/catalogue/search/?search=${encodeURIComponent(q + (l.v ? " " + l.v : ""))}`],
   ].map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener" data-target="${l.id}">${n} ↗</a>`).join(" · ");
 }
 function searchLinks(l) {
@@ -483,7 +485,7 @@ function lotCard(l) {
         <span title="Apri il vino sul sito del negozio e premi il pulsante 🍷 Cantina Radar: il prezzo viene salvato per questo vino">· poi premi 🍷 sul prodotto</span></div>` : ""}
       <div class="actions" style="margin-top:10px"><a class="btn small" href="${esc(l.u)}" target="_blank" rel="noopener">Apri su Catawiki ↗</a>
         <a class="btn small" href="${esc(googleUrl(l))}" target="_blank" rel="noopener" title="Cerca cantina, vino e annata su Google per confrontare i prezzi nei negozi online">Cerca su Google ↗</a>
-        ${LIVE && !l.mix && !SPIRITS.has(l.cat) && l.pr ? `<button class="btn small" data-ask="${l.id}" title="Claude cerca il vino su El Corte Inglés, Decantalo e Vinatis nel tuo Chrome e salva qui i prezzi trovati">🤖 Aggiorna prezzo di mercato</button>` : ""}</div>
+        ${LIVE && !l.mix && !SPIRITS.has(l.cat) && l.pr ? `<button class="btn small" data-ask="${l.id}" title="Claude cerca il vino su El Corte Inglés, Decantalo, Vinatis ed Enosearcher nel tuo Chrome e salva qui i prezzi trovati">🤖 Aggiorna prezzo di mercato</button>` : ""}</div>
     </div>
     <div class="verdict">${right}</div>
   </article>`;
@@ -823,7 +825,7 @@ function renderHelp() {
     <dt>Sconto (es. −38%)</dt><dd>Quanto risparmieresti rispetto al valore di mercato se vincessi all'offerta attuale, già al netto di commissione e spedizione. <b>+12%</b> significa che pagheresti il 12% in più del suo valore.</dd>
     <dt>Affare, Interessante…</dt><dd><b>Affare</b>: sconto pari o superiore al tuo obiettivo. <b>Interessante</b>: almeno metà del tuo obiettivo. <b>Prezzo di mercato</b>: più o meno quanto vale. <b>Sopra il mercato</b>: costa più di quanto vale.</dd>
     <dt>Costo a bottiglia</dt><dd>Offerta + commissione Catawiki (tariffa pubblicata: 9% + 3 €) + spedizione, diviso per le bottiglie da 0,75 L (una magnum conta come 2). La spedizione viene letta da Catawiki (segno ✓). Catawiki la carica con una richiesta separata: per insegnare al pulsante a leggerla, apri una volta la pagina di un lotto, scorri fino alla sezione della spedizione e premi il pulsante lì. Finché non è letta, si usa la stima verso il paese scelto (segno ⚠) (${eur(DATA.costs.spedizione_lotto)} a lotto + ${eur(DATA.costs.spedizione_extra_bottiglia)} per ogni bottiglia in più, modificabile nel riquadro "Il tuo obiettivo"), diviso per le bottiglie da 0,75 L. Una magnum conta come 2.</dd>
-    <dt>Valore di mercato</dt><dd>Quanto vale una bottiglia. Se lo inserisci tu (con "Correggi il valore" o nella scheda Da valutare) vale sempre il tuo, per quel vino, quell'annata e quel formato (0,75 L, magnum…), anche nelle aste future. Altrimenti l'app usa come riferimento primario i <b>prezzi dei negozi online</b> (🛒, stessa annata e <b>stesso formato</b>: una magnum si confronta solo con prezzi di magnum), poi lo storico delle aste Catawiki chiuse e il prezzo Vivino. Vinalium viene letto in automatico; El Corte Inglés, Decantalo e Vinatis non consentono la lettura automatica: sotto ogni lotto trovi i collegamenti per cercarli con un clic e salvare il prezzo con "Correggi il valore".</dd>
+    <dt>Valore di mercato</dt><dd>Quanto vale una bottiglia. Se lo inserisci tu (con "Correggi il valore" o nella scheda Da valutare) vale sempre il tuo, per quel vino, quell'annata e quel formato (0,75 L, magnum…), anche nelle aste future. Altrimenti l'app usa come riferimento primario i <b>prezzi dei negozi online</b> (🛒, stessa annata e <b>stesso formato</b>: una magnum si confronta solo con prezzi di magnum), poi lo storico delle aste Catawiki chiuse e il prezzo Vivino. Vinalium viene letto in automatico; Enosearcher (confronto prezzi: si usa il prezzo medio tra le offerte dello stesso formato) viene letto in automatico se il sito lo consente, altrimenti dal tuo browser; El Corte Inglés, Decantalo e Vinatis non consentono la lettura automatica: sotto ogni lotto trovi i collegamenti per cercarli con un clic e salvare il prezzo con "Correggi il valore".</dd>
     <dt>Affidabilità</dt><dd>Quanto è solida la stima del valore. <b>Alta</b> se viene da un tuo prezzo o da più vendite simili, <b>bassa</b> se si basa su un solo dato indiretto. Le occasioni richiedono almeno un'affidabilità media.</dd>
     <dt>Offri al massimo</dt><dd>L'offerta oltre la quale lo sconto scende sotto il tuo obiettivo. È il numero da tenere a mente quando rilanci negli ultimi minuti.</dd>
     <dt>★ Vivino</dt><dd>Valutazione media degli utenti Vivino (scala 1–5) e numero di voti. Sopra 4,0 è un vino molto apprezzato, sopra 4,3 eccellente. Clicca il punteggio per aprire la scheda su Vivino.</dd>
@@ -905,7 +907,7 @@ function header() {
   if (!LIVE) $("#installBtn").hidden = true;
   const stale = DATA.lots.filter(l => isOpen(l) && isStale(l)).length;
   const vb = DATA.vivino_blocked_until;
-  $("#banner").innerHTML = (stale ? `<div class="banner">⚠ ${stale} aste aperte hanno l'offerta non aggiornata da oltre ${S().offerta_vecchia_ore || 6} ore: premi il pulsante 🍷 Cantina Radar su una pagina di Catawiki per aggiornarle tutte.</div>` : "") + (vb && vb > now() ? `<div class="banner">Vivino ha limitato le richieste: la ricerca dei punteggi è in pausa fino alle ${new Date(vb * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}. I punteggi già trovati restano visibili.</div>` : "");
+  $("#banner").innerHTML = (stale ? `<div class="banner">⚠ ${stale} aste aperte hanno l'offerta non aggiornata da oltre ${S().offerta_vecchia_ore || 6} ore: premi il pulsante 🍷 Cantina Radar su una pagina di Catawiki per aggiornarle tutte.</div>` : "") + (vb && vb > now() ? `<div class="banner">Vivino ha limitato le richieste: la ricerca dei punteggi è in pausa fino alle ${new Date(vb * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}. I punteggi già trovati restano visibili.</div>` : "") + ((DATA.shops_blocked || []).length ? `<div class="banner">${DATA.shops_blocked.map(esc).join(" e ")} non consente la lettura automatica in questo momento (riprovo tra 12 ore): usa il collegamento sotto ogni lotto o "🤖 Aggiorna prezzo di mercato".</div>` : "");
 }
 async function reload() {
   if (!LIVE) return;

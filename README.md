@@ -35,6 +35,7 @@ Il valore di mercato usa come **riferimento primario** i prezzi dei negozi onlin
 | Negozio | Come viene usato |
 |---|---|
 | **Vinalium** | In automatico: dopo ogni pressione del pulsante l'app cerca in background i vini che chiudono entro 48 ore (al massimo 12 ricerche, una ogni 3 secondi, archivio di 7 giorni). La ricerca pubblica del sito fornisce prezzo, annata e formato. |
+| **Enosearcher** | Motore italiano di confronto prezzi. L'app usa il **prezzo medio** tra le offerte online dello stesso vino, annata e formato (non il solo più basso). Prova a leggerlo in automatico come Vinalium (il robots.txt lo consente); se il sito risponde con la sua pagina di controllo JavaScript, l'app si ferma per 12 ore e lo segnala nella dashboard. Puoi sempre usarlo dal browser: collegamento "Enosearcher ↗" sotto ogni lotto (poi premi 🍷 sulla scheda del vino) oppure "🤖 Aggiorna prezzo di mercato". |
 | **El Corte Inglés**, **Decantalo**, **Vinatis** (e qualsiasi altro negozio) | Con il pulsante, due clic: il loro `robots.txt` vieta la ricerca ai programmi (Vinatis rifiuta le richieste automatiche), quindi la lettura parte da te. Sotto ogni lotto clicca il negozio: si apre la ricerca di quel vino e annata. Apri il prodotto giusto e premi **🍷 Cantina Radar** nei preferiti: il pulsante legge nome, prezzo e formato dalla pagina, ti chiede conferma (con il vino in asta già selezionato) e salva il prezzo per quel vino e annata. |
 
 ### 🤖 Aggiorna prezzo di mercato (con Claude)
@@ -178,7 +179,7 @@ cwmon/
   web/             pulsante per il browser (bookmarklet), pagina di installazione e di importazione
   server.py        server locale: dashboard, importazione, impostazioni, prezzi e storico
   vivino.py        punteggio Vivino (ricerca pubblica, con archivio locale)
-  shops.py         prezzi dei negozi online (Vinalium in automatico)
+  shops.py         prezzi dei negozi online (Vinalium ed Enosearcher in automatico)
   lotdetails.py    spedizione e commissione lette dalla pagina del lotto
   catawiki.py      interpretazione dei dati Catawiki (offerte live, elenchi)
   parser.py        interpretazione dei titoli (annata, produttore, formato, n. bottiglie)

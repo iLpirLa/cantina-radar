@@ -14,6 +14,7 @@ Fonti gratuite, in ordine di affidabilità:
 from __future__ import annotations
 
 import csv
+import re
 import math
 import statistics
 from dataclasses import dataclass
@@ -203,8 +204,9 @@ class Valuator:
             if not same_size(x["volume_l"], size):
                 continue
             per_bottle = x["price"] / max(0.1, (x["volume_l"] or 0.75) / 0.75)
-            if x["shop"] not in best or per_bottle < best[x["shop"]]["per_bottle"]:
-                best[x["shop"]] = dict(x, per_bottle=round(per_bottle, 2))
+            k = re.sub(r"[^a-z]", "", str(x["shop"]).lower().replace("é", "e"))  # "enosearcher" = "Enosearcher"
+            if k not in best or (x.get("fetched_at") or 0) > (best[k].get("fetched_at") or 0):
+                best[k] = dict(x, per_bottle=round(per_bottle, 2))  # vale il prezzo letto più di recente
         return list(best.values())
 
     def _from_shops(self, lot) -> dict | None:
